@@ -1,0 +1,20 @@
+(async () => {
+  const $ = id => document.getElementById(id);
+  let s = await SC.getSettings();
+  const render = () => {
+    $('hk').textContent = SC.hotkeyLabel(s.hotkey);
+    $('arc').checked = s.arcacon;
+    $('arcdesc').textContent = `1:1 고정 · ${s.arcaconSize}×${s.arcaconSize} WebP`;
+    $('fmtrow').style.opacity = s.arcacon ? .4 : 1;
+    document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.arcacon ? 'webp' : s.format)));
+  };
+  render();
+  $('arc').onchange = async e => { s = await SC.setSettings({ arcacon: e.target.checked }); render(); };
+  document.querySelectorAll('.seg button').forEach(b => b.onclick = async () => { if (s.arcacon) return; s = await SC.setSettings({ format: b.dataset.v }); render(); });
+  $('opt').onclick = () => chrome.runtime.openOptionsPage();
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const ok = tab && /^https?:\/\/([^/]+\.)?(sooplive\.co\.kr|sooplive\.com|afreecatv\.com)\//.test(tab.url || '');
+  if (!ok) { $('go').disabled = true; $('go').style.opacity = .4; $('warn').style.display = 'block'; }
+  $('go').onclick = async () => { await chrome.tabs.sendMessage(tab.id, { type: 'soopcap:toggle' }).catch(() => {}); window.close(); };
+  $('last').onclick = async () => { if (ok) await chrome.tabs.sendMessage(tab.id, { type: 'soopcap:edit-last' }).catch(() => {}); window.close(); };
+})();

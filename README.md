@@ -1,0 +1,30 @@
+# SoopCap
+
+A Chrome extension that captures animated images (WebP/MP4) from SOOP live streams, VODs and Clips. It reads frames straight from the `<video>` element, so SOOP UI is never in the capture: hover gradients, the Clip editor's bottom gradient, chat and the cursor.
+
+## Install (developer mode)
+1. Go to `chrome://extensions` and turn on **Developer mode** (top right).
+2. Click **Load unpacked** and choose the `extension/` folder.
+3. The settings page opens automatically. Pick a hotkey, a save location and a filename template.
+
+## Usage
+| Action | How |
+|---|---|
+| Select a region | `Scroll Lock` (configurable), then drag. Recording includes everything from the moment you pressed the key (pre-roll, up to 5s by default) |
+| Force 1:1 | Hold `Shift` while dragging (always on in Arcacon Mode) |
+| Whole video | Click without dragging during selection |
+| Stop recording | Press the hotkey again, or click the ■ Stop button |
+| Cancel | `Esc` during selection, or **Cancel** while recording |
+| Trim | **Trim** button on the save notification, or **Trim last capture** in the popup |
+
+## Save location
+- **Chrome downloads folder**: saves to a subfolder of your Downloads folder. Always works.
+- **Custom folder**: any folder you pick. If Chrome asks for permission, choose "Allow on every visit". If the permission is missing, the file goes to your Downloads folder instead and you'll get a notice.
+
+## Distribution
+See [DISTRIBUTION.md](DISTRIBUTION.md). Build the store zip with `powershell -ExecutionPolicy Bypass -File scripts\package.ps1`.
+
+## License
+- SoopCap: MIT (`LICENSE`)
+- Pretendard: SIL OFL 1.1 (`extension/fonts/Pretendard-OFL.txt`)
+- mp4-muxer: MIT (`extension/vendor/mp4-muxer.LICENSE`)

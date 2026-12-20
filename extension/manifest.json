@@ -1,0 +1,68 @@
+{
+  "manifest_version": 3,
+  "name": "SoopCap: SOOP 움짤 캡처 (비공식)",
+  "short_name": "SoopCap",
+  "version": "0.1.1",
+  "description": "SOOP 라이브·다시보기·클립에서 지정한 영역을 플레이어 UI 없이 움짤(WebP/MP4)로 저장합니다. SOOP와 무관한 비공식 도구입니다.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "storage",
+    "downloads",
+    "scripting"
+  ],
+  "host_permissions": [
+    "*://*.sooplive.co.kr/*",
+    "*://*.sooplive.com/*",
+    "*://*.afreecatv.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.sooplive.co.kr/*",
+        "*://*.sooplive.com/*",
+        "*://*.afreecatv.com/*"
+      ],
+      "js": [
+        "common.js",
+        "vendor/mp4-muxer.js",
+        "encoders.js",
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "fonts/PretendardVariable.woff2"
+      ],
+      "matches": [
+        "*://*.sooplive.co.kr/*",
+        "*://*.sooplive.com/*",
+        "*://*.afreecatv.com/*"
+      ]
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "SoopCap",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "options_page": "options.html",
+  "homepage_url": "https://github.com/meonmeon-monstarz/SoopCap"
+}

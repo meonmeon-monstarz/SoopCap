@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>SoopCap 설정</title><link rel="stylesheet" href="ui.css">
+<style>
+  .wrap { max-width: 760px; margin: 0 auto; padding: 36px 24px 80px; }
+  .top { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; }
+  .top img { width: 36px; height: 36px; }
+  .top h1 { font-size: 22px; font-weight: 700; }
+  .top p { margin: 0; color: var(--text2); font-size: 13px; }
+  section { background: var(--bg2); border: 1px solid var(--surface2); border-radius: 14px; margin-bottom: 16px; }
+  section > h2 { font-size: 15px; font-weight: 700; padding: 16px 20px; border-bottom: 1px solid var(--surface2); }
+  .item { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 14px 20px; }
+  .item + .item { border-top: 1px solid var(--surface); }
+  .item .l { min-width: 0; }
+  .item .t { font-weight: 600; color: var(--text-strong); }
+  .item .d { font-size: 12px; color: var(--text2); margin-top: 2px; }
+  .item .r { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  #hkbtn { min-width: 150px; background: var(--surface); border: 1px solid var(--surface2); color: var(--text-strong); }
+  #hkbtn.rec { border-color: var(--accent); color: var(--accent-text); }
+  .stack { flex-direction: column; align-items: stretch; }
+  #tpl { width: 100%; font-family: Consolas, 'SoopCap Pretendard', monospace; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { background: var(--surface); border: 1px solid var(--surface2); color: var(--text); border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 500; }
+  .chip:hover { border-color: var(--accent); color: var(--accent-text); }
+  .preview { margin-top: 8px; font-size: 12px; color: var(--text2); }
+  .preview b { color: var(--text); font-weight: 600; word-break: break-all; }
+  .radio { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--surface2); border-radius: 10px; cursor: pointer; }
+  .radio.on { border-color: var(--accent); background: rgba(1,130,255,.06); }
+  .radio input { accent-color: var(--accent); margin-top: 3px; }
+  .radio .sub { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .radios { display: flex; flex-direction: column; gap: 8px; }
+  .status { font-size: 12px; } .ok { color: #44a3ff; } .bad { color: var(--danger); }
+  #q { width: 160px; } #qv { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+  #saved { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--surface); border: 1px solid var(--surface2); padding: 8px 14px; border-radius: 10px; font-size: 13px; opacity: 0; transition: .2s; pointer-events: none; }
+  #saved.show { opacity: 1; }
+</style></head>
+<body><div class="wrap">
+  <div class="top"><img src="icons/128.png" alt=""><div><h1>SoopCap 설정</h1><p>SOOP 라이브 · 다시보기 · 클립 화면에서 단축키로 영역을 지정해 UI 없이 영상만 움짤로 저장합니다.</p></div></div>
+
+  <section><h2>단축키</h2>
+    <div class="item"><div class="l"><div class="t">영역 선택 / 녹화 정지</div><div class="d">한 번 누르면 영역 선택, 녹화 중 다시 누르면 정지 · 선택 중 Esc 취소</div></div>
+      <div class="r"><button id="hkbtn"></button><button class="btn-ghost" id="hkreset">기본값</button></div></div>
+  </section>
+
+  <section><h2>캡처</h2>
+    <div class="item"><div class="l"><div class="t">출력 형식</div><div class="d">WebP: 녹화 중 바로 인코딩되어 즉시 저장 · MP4: 정지 후 인코딩, 더 작은 용량</div></div>
+      <div class="r"><div class="seg" id="fmt"><button data-v="webp">WebP</button><button data-v="mp4">MP4</button></div></div></div>
+    <div class="item"><div class="l"><div class="t">최대 프레임레이트</div><div class="d">원본이 더 낮으면 원본 프레임 그대로</div></div>
+      <div class="r"><select id="fps"><option>15</option><option>24</option><option>30</option><option>60</option></select><span class="muted">fps</span></div></div>
+    <div class="item"><div class="l"><div class="t">WebP 화질</div><div class="d">높을수록 선명하고 용량이 커집니다</div></div>
+      <div class="r"><input type="range" id="q" min="50" max="100" step="1"><span id="qv"></span></div></div>
+    <div class="item"><div class="l"><div class="t">최대 해상도</div><div class="d">선택 영역의 원본 해상도로 저장 (1080p 이하로 제한 가능)</div></div>
+      <div class="r"><div class="seg" id="maxres"><button data-v="1080">1920×1080</button><button data-v="native">제한 없음</button></div></div></div>
+    <div class="item"><div class="l"><div class="t">단축키 누른 순간부터 녹화 (미리 녹화)</div><div class="d">영역을 고르는 동안에도 전체 화면을 버퍼링해, 단축키를 누른 순간부터 캡처에 포함합니다 · 필요 없으면 자르기로 잘라내세요</div></div>
+      <div class="r"><label class="switch"><input type="checkbox" id="pre"><span></span></label><span class="muted">최대</span><input type="number" id="presec" min="1" max="15" style="width:64px"><span class="muted">초</span></div></div>
+    <div class="item"><div class="l"><div class="t">최대 녹화 시간</div><div class="d">정지를 잊었을 때 자동으로 멈춥니다</div></div>
+      <div class="r"><input type="number" id="maxsec" min="3" max="600" style="width:80px"><span class="muted">초</span></div></div>
+  </section>
+
+  <section><h2>아카콘 모드 <span class="badge" style="vertical-align:2px">1:1</span></h2>
+    <div class="item"><div class="l"><div class="t">아카콘 모드 사용</div><div class="d">선택 영역을 1:1로 고정하고 정사각형 애니메이션 WebP로 저장 (아카콘 업로드 제한 10MB)</div></div>
+      <div class="r"><label class="switch"><input type="checkbox" id="arc"><span></span></label></div></div>
+    <div class="item"><div class="l"><div class="t">아카콘 크기</div><div class="d">현재 아카콘은 200×200 애니메이션 WebP 업로드 가능</div></div>
+      <div class="r"><div class="seg" id="arcsize"><button data-v="100">100</button><button data-v="200">200</button></div></div></div>
+  </section>
+
+  <section><h2>저장</h2>
+    <div class="item stack"><div class="radios">
+      <label class="radio" id="r-dl"><input type="radio" name="sm" value="downloads"><div><div class="t">Chrome 다운로드 폴더</div>
+        <div class="d muted">다운로드 폴더 안의 하위 폴더에 저장 · 항상 동작</div>
+        <div class="sub"><span class="muted">다운로드 /</span><input type="text" id="sub" placeholder="(하위 폴더 없음)" style="width:200px"></div></div></label>
+      <label class="radio" id="r-fd"><input type="radio" name="sm" value="folder"><div><div class="t">직접 선택한 폴더</div>
+        <div class="d muted">아무 폴더나 지정 · 권한 요청 시 “항상 허용”을 선택하세요</div>
+        <div class="sub"><button class="btn-ghost" id="pick">폴더 선택…</button><span id="fname" class="muted"></span><span id="fstat" class="status"></span><button class="btn-ghost" id="regrant" style="display:none">권한 다시 허용</button></div></div></label>
+    </div></div>
+    <div class="item stack"><div><div class="t">파일 이름 템플릿</div><div class="d">확장자는 자동으로 붙습니다 · “/”로 하위 폴더 지정 가능</div></div>
+      <input type="text" id="tpl" spellcheck="false">
+      <div class="chips" id="chips"></div>
+      <div class="preview">미리보기: <b id="pv"></b></div></div>
+    <div class="item"><div class="l"><div class="t">저장 알림</div><div class="d">“Saved as ….webp” 메시지와 자르기 버튼 표시</div></div>
+      <div class="r"><label class="switch"><input type="checkbox" id="toast"><span></span></label></div></div>
+  </section>
+</div><div id="saved">저장됨</div>
+<script src="common.js"></script><script src="idb.js"></script><script src="options.js"></script>
+</body></html>

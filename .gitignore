@@ -1,0 +1,9 @@
+dist/
+*.crx
+*.pem
+node_modules/
+.vscode/
+Thumbs.db
+.claude/
+chat.txt
+icon/

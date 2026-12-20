@@ -1,0 +1,677 @@
+// SoopCap content script: hotkey -> range selector -> record from <video> -> save.
+(() => {
+  // When the extension is reloaded/updated, Chrome orphans the old copy of this script (chrome.runtime goes away)
+  // and the service worker injects a fresh one. The fresh copy announces itself so the old one stands down.
+  document.dispatchEvent(new CustomEvent('soopcap:takeover'));
+  let retired = false;
+  document.addEventListener('soopcap:takeover', () => { retired = true; }, { once: true });
+  const alive = () => { try { return !!(chrome.runtime && chrome.runtime.id); } catch (_) { return false; } };
+
+  let settings = SC.DEFAULTS;
+  SC.getSettings().then(s => { settings = s; });
+  chrome.storage.onChanged.addListener(ch => { if (ch.settings) settings = Object.assign({}, SC.DEFAULTS, ch.settings.newValue); });
+
+  /** state: 'idle' | 'selecting' | 'recording' | 'saving' */
+  let state = 'idle';
+  let host = null, shadow = null;
+  let lastCapture = null; // { frames, width, height, ctx }
+
+  // ---------------------------------------------------------------- styles
+  const CSS = `
+  :host { all: initial; }
+  * { box-sizing: border-box; font-family: Pretendard, 'Pretendard Variable', 'SoopCap Pretendard', -apple-system, 'Malgun Gothic', sans-serif; }
+  .layer { position: fixed; inset: 0; z-index: 2147483647; }
+  .sel { cursor: crosshair; }
+  .dim { position: absolute; inset: 0; background: rgba(12,13,14,.45); }
+  .vidframe { position: absolute; outline: 1px dashed rgba(68,163,255,.9); outline-offset: -1px; pointer-events: none; }
+  .box { position: absolute; border: 2px solid #0182ff; box-shadow: 0 0 0 99999px rgba(12,13,14,.45); pointer-events: none; }
+  .box.rec { border-color: #ef565f; box-shadow: none; }
+  .box .dims { position: absolute; left: -2px; top: -26px; padding: 3px 8px; border-radius: 6px; background: #0182ff; color: #fcfcfd; font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .box.rec .dims { background: #ef565f; }
+  .hint { position: absolute; left: 50%; top: 20px; transform: translateX(-50%); display: flex; gap: 6px; align-items: center;
+          padding: 9px 14px; border-radius: 10px; background: #232529; color: #e2e4e9; font-size: 13px; border: 1px solid #2f3137;
+          box-shadow: 0 6px 24px rgba(0,0,0,.45); white-space: nowrap; pointer-events: none; }
+  .hint b { color: #44a3ff; font-weight: 600; }
+  .kbd { display: inline-block; padding: 1px 6px; border-radius: 4px; background: #3b3d45; color: #fcfcfd; font-size: 11px; font-weight: 600; }
+  .sep { width: 1px; height: 12px; background: #464a53; margin: 0 4px; }
+  .badge { padding: 2px 7px; border-radius: 999px; background: #0182ff; color: #fff; font-size: 11px; font-weight: 700; }
+  .ctrl { position: absolute; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 999px;
+          background: #232529; border: 1px solid #2f3137; color: #e2e4e9; font-size: 13px; box-shadow: 0 6px 24px rgba(0,0,0,.5); pointer-events: auto; user-select: none; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #ef565f; animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .3; } }
+  .time { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 42px; }
+  .sub { color: #9196a1; font-size: 12px; font-variant-numeric: tabular-nums; }
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600; }
+  .stop { background: #ef565f; color: #fff; display: flex; align-items: center; gap: 6px; }
+  .stop i { width: 9px; height: 9px; background: #fff; border-radius: 2px; display: inline-block; }
+  .ghost { background: #3b3d45; color: #e2e4e9; }
+  .ghost:hover { background: #464a53; }
+  .primary { background: #0182ff; color: #fff; }
+  .primary:hover { background: #1b61c3; }
+  .toast { position: fixed; right: 24px; bottom: 24px; z-index: 2147483647; display: flex; align-items: center; gap: 12px; max-width: 520px;
+           padding: 12px 12px 12px 16px; border-radius: 12px; background: #232529; border: 1px solid #2f3137; color: #e2e4e9;
+           font-size: 13px; box-shadow: 0 10px 32px rgba(0,0,0,.5); animation: up .18s ease-out; pointer-events: auto; }
+  .toast .msg { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .toast .t1 { font-weight: 600; color: #fcfcfd; }
+  .toast .t2 { color: #9196a1; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .toast.err .t1 { color: #ef565f; }
+  .toast .acts { display: flex; gap: 6px; flex-shrink: 0; }
+  @keyframes up { from { transform: translateY(8px); opacity: 0; } }
+  .modal { position: fixed; inset: 0; z-index: 2147483647; background: rgba(12,13,14,.7); display: flex; align-items: center; justify-content: center; pointer-events: auto; }
+  .panel { width: min(760px, 92vw); background: #1c1e22; border: 1px solid #2f3137; border-radius: 16px; color: #e2e4e9; box-shadow: 0 20px 60px rgba(0,0,0,.6); overflow: hidden; }
+  .phead { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid #2f3137; }
+  .phead h3 { margin: 0; font-size: 15px; font-weight: 700; color: #fcfcfd; }
+  .x { background: transparent; color: #9196a1; font-size: 18px; padding: 2px 8px; }
+  .x:hover { color: #fcfcfd; }
+  .stage { background: #0c0d0e; display: flex; align-items: center; justify-content: center; height: min(420px, 55vh); }
+  .stage canvas { max-width: 100%; max-height: 100%; image-rendering: auto; }
+  .pbody { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .range { position: relative; height: 36px; }
+  .track { position: absolute; left: 0; right: 0; top: 15px; height: 6px; border-radius: 3px; background: #3b3d45; }
+  .fill { position: absolute; top: 15px; height: 6px; background: #0182ff; border-radius: 3px; }
+  .head { position: absolute; top: 8px; width: 2px; height: 20px; background: #fcfcfd; pointer-events: none; }
+  .handle { position: absolute; top: 6px; width: 14px; height: 24px; margin-left: -7px; border-radius: 4px; background: #fcfcfd; cursor: ew-resize; box-shadow: 0 0 0 2px #0182ff; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .info { color: #9196a1; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .info b { color: #e2e4e9; font-weight: 600; }
+  .seg { display: inline-flex; background: #2f3137; border-radius: 999px; padding: 3px; }
+  .seg button { background: transparent; color: #9196a1; padding: 5px 12px; }
+  .seg button.on { background: #464a53; color: #fcfcfd; }
+  .grow { flex: 1; }
+  `;
+
+  function ensureHost() {
+    if (host && host.isConnected) { reparent(); return; }
+    host = document.createElement('soopcap-root');
+    host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;display:block;';
+    shadow = host.attachShadow({ mode: 'closed' });
+    const st = document.createElement('style');
+    st.textContent = CSS;
+    shadow.appendChild(st);
+    reparent();
+  }
+  function reparent() {
+    const fs = document.fullscreenElement;
+    const parent = fs && fs.tagName !== 'VIDEO' ? fs : document.documentElement;
+    if (host.parentNode !== parent) parent.appendChild(host);
+  }
+  document.addEventListener('fullscreenchange', () => { if (host) reparent(); });
+
+  // Pretendard fallback (SOOP already ships Pretendard; this covers other pages/frames)
+  try {
+    const f = new FontFace('SoopCap Pretendard', `url(${chrome.runtime.getURL('fonts/PretendardVariable.woff2')})`, { weight: '45 920' });
+    document.fonts.add(f); f.load().catch(() => {});
+  } catch (_) {}
+
+  const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+
+  // ---------------------------------------------------------------- video discovery
+  function contentRect(v) {
+    const r = v.getBoundingClientRect();
+    const vw = v.videoWidth, vh = v.videoHeight;
+    if (!vw || !vh || !r.width || !r.height) return null;
+    const fit = getComputedStyle(v).objectFit || 'contain';
+    let w = r.width, h = r.height;
+    if (fit === 'contain' || fit === 'scale-down' || fit === 'cover') {
+      const s = fit === 'cover' ? Math.max(r.width / vw, r.height / vh) : Math.min(r.width / vw, r.height / vh);
+      w = vw * (fit === 'scale-down' ? Math.min(s, 1) : s); h = vh * (fit === 'scale-down' ? Math.min(s, 1) : s);
+    } else if (fit === 'none') { w = vw; h = vh; }
+    const x = r.left + (r.width - w) / 2, y = r.top + (r.height - h) / 2;
+    return { x, y, w, h, sx: vw / w, sy: vh / h, vis: clipToViewport({ x, y, w, h }) };
+  }
+  function clipToViewport(r) {
+    const x1 = Math.max(0, r.x), y1 = Math.max(0, r.y);
+    const x2 = Math.min(innerWidth, r.x + r.w), y2 = Math.min(innerHeight, r.y + r.h);
+    return x2 > x1 && y2 > y1 ? { x: x1, y: y1, w: x2 - x1, h: y2 - y1 } : null;
+  }
+  function candidates() {
+    const out = [];
+    const walk = (rootNode) => {
+      rootNode.querySelectorAll('video').forEach(v => out.push(v));
+    };
+    walk(document);
+    return out.filter(v => v.readyState >= 2 && v.videoWidth > 0 && getComputedStyle(v).visibility !== 'hidden')
+      .map(v => ({ v, cr: contentRect(v) }))
+      .filter(c => c.cr && c.cr.vis && c.cr.vis.w > 40 && c.cr.vis.h > 40);
+  }
+  function videoAt(x, y, list) {
+    const hits = list.filter(c => x >= c.cr.vis.x && x <= c.cr.vis.x + c.cr.vis.w && y >= c.cr.vis.y && y <= c.cr.vis.y + c.cr.vis.h);
+    const pool = hits.length ? hits : list;
+    // prefer playing, then on-screen area
+    pool.sort((a, b) => (Number(!b.v.paused) - Number(!a.v.paused)) || (b.cr.vis.w * b.cr.vis.h - a.cr.vis.w * a.cr.vis.h));
+    return pool[0] || null;
+  }
+
+  // ---------------------------------------------------------------- hotkey
+  function matchHotkey(e) {
+    const h = settings.hotkey || SC.DEFAULTS.hotkey;
+    return e.code === h.code && !!e.ctrlKey === !!h.ctrl && !!e.altKey === !!h.alt && !!e.shiftKey === !!h.shift && !!e.metaKey === !!h.meta;
+  }
+  function isTyping(e) {
+    const t = e.composedPath ? e.composedPath()[0] : e.target;
+    if (!t || !t.tagName) return false;
+    return t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
+  }
+  window.addEventListener('keydown', e => {
+    if (retired || !matchHotkey(e)) return;
+    if (!alive() && state === 'idle') {
+      // orphaned and no replacement injected (e.g. old Chrome without scripting): tell the user once
+      e.preventDefault(); e.stopPropagation();
+      toast('확장 프로그램이 새로고침되었어요', '이 탭을 새로고침(F5)하면 다시 캡처할 수 있어요.', null, true);
+      return;
+    }
+    const h = settings.hotkey || {};
+    const printable = (h.code || '').match(/^(Key|Digit|Backquote|Minus|Equal|Bracket|Semicolon|Quote|Comma|Period|Slash|Backslash|Space)/);
+    if (printable && !h.ctrl && !h.alt && !h.meta && isTyping(e)) return;
+    e.preventDefault(); e.stopPropagation();
+    toggle();
+  }, true);
+
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (retired) return;
+    if (msg && msg.type === 'soopcap:toggle' && window === window.top) toggle();
+    if (msg && msg.type === 'soopcap:edit-last' && window === window.top && lastCapture) openTrim();
+  });
+
+  function toggle() {
+    if (state === 'idle') startSelect();
+    else if (state === 'selecting') cancelSelect();
+    else if (state === 'recording') stopRecording();
+  }
+
+  // ---------------------------------------------------------------- selection
+  let selCleanup = null;
+  function startSelect() {
+    const list = candidates();
+    ensureHost();
+    if (!list.length) { toast('재생 중인 영상을 찾지 못했어요', '영상이 재생 중인지 확인해 주세요.', null, true); return; }
+    state = 'selecting';
+    const arc = !!settings.arcacon;
+    const layer = el('div', 'layer sel');
+    layer.style.pointerEvents = 'auto';
+    const dim = el('div', 'dim');
+    const frame = el('div', 'vidframe');
+    const box = el('div', 'box'); box.style.display = 'none';
+    const dims = el('div', 'dims'); box.appendChild(dims);
+    const hk = SC.hotkeyLabel(settings.hotkey);
+    const hint = el('div', 'hint',
+      (settings.preroll ? '<span class="dot"></span><span>미리 녹화 중</span><span class="sep"></span>' : '') +
+      (arc ? '<span class="badge">아카콘</span>' : '') +
+      `<span><b>드래그</b>로 영역 선택</span><span class="sep"></span>` +
+      (arc ? '1:1 고정' : '<span class="kbd">Shift</span> 1:1') +
+      `<span class="sep"></span><span>클릭: 영상 전체</span><span class="sep"></span><span class="kbd">Esc</span><span>취소</span>`);
+    layer.append(dim, frame, box, hint);
+    shadow.appendChild(layer);
+
+    let cur = videoAt(innerWidth / 2, innerHeight / 2, list);
+    const showFrame = c => { const r = c.cr.vis; Object.assign(frame.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' }); };
+    showFrame(cur);
+    startPreroll(cur.v); // begin buffering immediately so the moment that triggered the hotkey is kept
+
+    let start = null, rect = null, shift = false, lastPt = null;
+    const compute = (p) => {
+      const b = cur.cr.vis;
+      const px = Math.max(b.x, Math.min(b.x + b.w, p.x)), py = Math.max(b.y, Math.min(b.y + b.h, p.y));
+      let dx = px - start.x, dy = py - start.y;
+      if (arc || shift) {
+        const sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
+        // max square that fits inside the video bounds in that direction
+        const limX = sx > 0 ? b.x + b.w - start.x : start.x - b.x;
+        const limY = sy > 0 ? b.y + b.h - start.y : start.y - b.y;
+        const s = Math.min(Math.max(Math.abs(dx), Math.abs(dy)), limX, limY);
+        dx = s * sx; dy = s * sy;
+      }
+      return { x: Math.min(start.x, start.x + dx), y: Math.min(start.y, start.y + dy), w: Math.abs(dx), h: Math.abs(dy) };
+    };
+    const draw = () => {
+      if (!rect) return;
+      box.style.display = 'block';
+      Object.assign(box.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.w + 'px', height: rect.h + 'px' });
+      const vw = Math.round(rect.w * cur.cr.sx), vh = Math.round(rect.h * cur.cr.sy);
+      dims.textContent = arc ? `${vw}×${vh} → ${settings.arcaconSize}×${settings.arcaconSize}` : `${vw}×${vh}`;
+      dims.style.top = rect.y < 30 ? '4px' : '-26px';
+      dims.style.left = rect.y < 30 ? '4px' : '-2px';
+      dim.style.display = 'none';
+    };
+    const onDown = e => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      const hit = videoAt(e.clientX, e.clientY, list);
+      if (hit && hit.v !== cur.v) startPreroll(hit.v);
+      cur = hit || cur; showFrame(cur);
+      start = { x: e.clientX, y: e.clientY }; shift = e.shiftKey; rect = { x: start.x, y: start.y, w: 0, h: 0 };
+      hint.style.display = 'none';
+    };
+    const onMove = e => {
+      lastPt = { x: e.clientX, y: e.clientY };
+      if (!start) { const c = videoAt(e.clientX, e.clientY, list); if (c && c !== cur) { cur = c; showFrame(cur); } return; }
+      shift = e.shiftKey; rect = compute(lastPt); draw();
+    };
+    const onUp = e => {
+      if (!start || e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      let r = rect;
+      if (!r || r.w < 8 || r.h < 8) {
+        // click = whole video (arcacon: biggest centered square around click)
+        const b = cur.cr.vis;
+        if (arc) {
+          const s = Math.min(b.w, b.h);
+          const cx = Math.max(b.x + s / 2, Math.min(b.x + b.w - s / 2, start.x));
+          const cy = Math.max(b.y + s / 2, Math.min(b.y + b.h - s / 2, start.y));
+          r = { x: cx - s / 2, y: cy - s / 2, w: s, h: s };
+        } else r = { ...b };
+      }
+      finishSelect();
+      startRecording(cur.v, r);
+    };
+    const onKey = e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelSelect(); return; }
+      if (e.key === 'Shift' && start && lastPt) { shift = e.type === 'keydown'; rect = compute(lastPt); draw(); }
+    };
+    const block = e => { e.preventDefault(); e.stopPropagation(); };
+    layer.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('keyup', onKey, true);
+    layer.addEventListener('click', block); layer.addEventListener('dblclick', block); layer.addEventListener('contextmenu', e => { block(e); cancelSelect(); });
+    selCleanup = () => {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('keyup', onKey, true);
+      layer.remove();
+      selCleanup = null;
+    };
+  }
+  function finishSelect() { if (selCleanup) selCleanup(); }
+  function cancelSelect() { finishSelect(); stopPreroll(); state = 'idle'; }
+
+  // ---------------------------------------------------------------- pre-roll + recording
+  // A sampler starts in 'pre' mode the instant the hotkey is pressed: it buffers FULL video frames (ring buffer,
+  // settings.prerollSeconds). When the region is chosen it switches to 'rec' mode (cropped frames) without a gap,
+  // and the buffered full frames are cropped in the background. So the capture begins at the key press.
+  let pre = null;   // sampler in 'pre' mode (selecting)
+  let rec = null;   // sampler in 'rec' mode
+  const MAX_INFLIGHT = 8; // encoder backpressure: drop frames instead of piling up memory
+
+  function newSampler(video) {
+    return { video, mode: 'pre', frames: [], inflight: 0, dropped: 0, nextT: null, lastT: null, handle: 0, stopped: false,
+      fps: Math.max(1, Math.min(60, settings.fps || 30)) };
+  }
+  function schedule(s) { s.handle = s.video.requestVideoFrameCallback((n, m) => onFrame(s, m)); }
+
+  function startPreroll(video) {
+    stopPreroll();
+    if (!settings.preroll) return;
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const canvas = new OffscreenCanvas(vw, vh);
+    const ctx = canvas.getContext('2d', { alpha: false });
+    try { ctx.drawImage(video, 0, 0); ctx.getImageData(0, 0, 1, 1); } catch (_) { return; } // tainted -> no pre-roll
+    const s = newSampler(video);
+    Object.assign(s, { canvas, ctx, quality: 0.95, preSec: Math.max(1, Math.min(15, settings.prerollSeconds || 5)) });
+    schedule(s);
+    pre = s;
+  }
+  function stopPreroll() {
+    if (!pre) return;
+    pre.stopped = true;
+    try { pre.video.cancelVideoFrameCallback(pre.handle); } catch (_) {}
+    pre = null;
+  }
+
+  function startRecording(video, rect) {
+    const cr = contentRect(video);
+    // map viewport rect -> intrinsic video pixels
+    let sx = (rect.x - cr.x) * cr.sx, sy = (rect.y - cr.y) * cr.sy;
+    let sw = rect.w * cr.sx, sh = rect.h * cr.sy;
+    sx = Math.max(0, Math.round(sx)); sy = Math.max(0, Math.round(sy));
+    sw = Math.min(video.videoWidth - sx, Math.round(sw)); sh = Math.min(video.videoHeight - sy, Math.round(sh));
+    const arc = !!settings.arcacon;
+    if (arc) { const s = Math.min(sw, sh); sw = sh = s; }
+    let ow, oh;
+    if (arc) { ow = oh = settings.arcaconSize || 200; }
+    else {
+      let k = 1;
+      if (settings.maxRes === '1080') k = Math.min(1, 1920 / sw, 1080 / sh);
+      ow = Math.max(2, Math.round(sw * k)); oh = Math.max(2, Math.round(sh * k));
+    }
+    const fmt = arc ? 'webp' : settings.format;
+    if (fmt === 'mp4') { ow -= ow % 2; oh -= oh % 2; }
+
+    const canvas = new OffscreenCanvas(ow, oh);
+    const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    try {
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, ow, oh);
+      ctx.getImageData(0, 0, 1, 1);
+    } catch (err) {
+      stopPreroll();
+      state = 'idle';
+      toast('이 영상은 캡처할 수 없어요', '브라우저가 영상 픽셀 접근을 막았습니다 (보호된 영상 또는 교차 출처).', null, true);
+      console.warn('[SoopCap] tainted', err);
+      return;
+    }
+
+    state = 'recording';
+    const quality = fmt === 'mp4' ? 0.95 : Math.max(0.3, Math.min(1, settings.quality));
+    let s = pre && pre.video === video && !pre.stopped ? pre : null;
+    pre = null;
+    if (!s) { stopPreroll(); s = newSampler(video); schedule(s); }
+    Object.assign(s, { mode: 'rec', sx, sy, sw, sh, ow, oh, fmt, arc, canvas, ctx, quality, startWall: performance.now(), meta: pageMeta() });
+
+    // crop the buffered full frames in the background, one at a time
+    const crop = { sx, sy, sw, sh, vw: video.videoWidth, vh: video.videoHeight };
+    let chain = Promise.resolve();
+    const raw = s.frames.filter(e => e.raw);
+    s.preDur = raw.length ? raw[raw.length - 1].t - raw[0].t : 0;
+    for (const e of raw) {
+      const prev = e.p;
+      e.p = chain = chain.then(() => prev).then(() => cropRaw(e, crop, ow, oh, quality));
+    }
+
+    rec = s;
+    buildRecUI(rect);
+    s.timer = setInterval(tickUI, 200);
+    // video element could be replaced by the player (quality switch) -> stop gracefully
+    s.watch = setInterval(() => {
+      if (!video.isConnected) stopRecording('영상 요소가 바뀌어 녹화를 멈췄어요');
+      else if (rec && performance.now() - rec.startWall > settings.maxSeconds * 1000) stopRecording(`최대 ${settings.maxSeconds}초에 도달했어요`);
+    }, 250);
+  }
+
+  async function cropRaw(e, c, ow, oh, quality) {
+    if (!e.blob) return;
+    const kx = e.vw / c.vw, ky = e.vh / c.vh; // source resolution may have changed (ABR switch)
+    const bmp = await createImageBitmap(e.blob, Math.round(c.sx * kx), Math.round(c.sy * ky), Math.max(1, Math.round(c.sw * kx)), Math.max(1, Math.round(c.sh * ky)),
+      { resizeWidth: ow, resizeHeight: oh, resizeQuality: 'high' });
+    const cv = new OffscreenCanvas(ow, oh);
+    cv.getContext('2d', { alpha: false }).drawImage(bmp, 0, 0);
+    bmp.close();
+    e.blob = await cv.convertToBlob({ type: 'image/webp', quality });
+    e.raw = false;
+  }
+
+  function onFrame(s, meta) {
+    if (s.stopped) return;
+    const t = meta.mediaTime;
+    const step = 1 / s.fps;
+    if (s.mode === 'pre' && s.lastT !== null && t < s.lastT - 0.001) s.frames = []; // seeked backwards while selecting
+    if (s.nextT === null || t < s.lastT - 0.001 || t - s.nextT > 1) s.nextT = t; // first frame / seek / gap
+    if (t + 0.004 >= s.nextT) {
+      s.nextT += step;
+      if (s.nextT < t) s.nextT = t + step;
+      if (s.inflight >= MAX_INFLIGHT) s.dropped++;
+      else {
+        let entry;
+        if (s.mode === 'pre') {
+          const vw = s.video.videoWidth, vh = s.video.videoHeight;
+          if (s.canvas.width !== vw || s.canvas.height !== vh) { s.canvas.width = vw; s.canvas.height = vh; }
+          s.ctx.drawImage(s.video, 0, 0);
+          entry = { t, blob: null, raw: true, vw, vh };
+          while (s.frames.length && t - s.frames[0].t > s.preSec) s.frames.shift();
+        } else {
+          s.ctx.drawImage(s.video, s.sx, s.sy, s.sw, s.sh, 0, 0, s.ow, s.oh);
+          entry = { t, blob: null };
+        }
+        s.frames.push(entry);
+        s.inflight++;
+        entry.p = s.canvas.convertToBlob({ type: 'image/webp', quality: s.quality })
+          .then(b => { entry.blob = b; }, () => {})
+          .finally(() => { s.inflight--; });
+      }
+    }
+    s.lastT = t;
+    schedule(s);
+  }
+
+  let recUI = null;
+  function buildRecUI(rect) {
+    ensureHost();
+    const layer = el('div', 'layer'); layer.style.pointerEvents = 'none';
+    const pad = 3;
+    const box = el('div', 'box rec');
+    Object.assign(box.style, { left: rect.x - pad + 'px', top: rect.y - pad + 'px', width: rect.w + pad * 2 + 'px', height: rect.h + pad * 2 + 'px', borderWidth: '2px' });
+    const dims = el('div', 'dims', `REC · ${rec.ow}×${rec.oh}${rec.arc ? ' · 아카콘' : ''}`); box.appendChild(dims);
+    if (rect.y < 34) { dims.style.top = '4px'; dims.style.left = '4px'; }
+    const ctrl = el('div', 'ctrl');
+    const time = el('span', 'time', '0.0s');
+    const sub = el('span', 'sub', '0f');
+    const stop = el('button', 'stop', `<i></i>정지 <span class="kbd">${SC.hotkeyLabel(settings.hotkey)}</span>`);
+    stop.addEventListener('click', e => { e.stopPropagation(); stopRecording(); });
+    const cancel = el('button', 'ghost', '취소');
+    cancel.addEventListener('click', e => { e.stopPropagation(); stopRecording(null, true); });
+    ctrl.append(el('span', 'dot'), time, sub, stop, cancel);
+    // place control below the box, or above if no room
+    const below = rect.y + rect.h + pad + 10;
+    ctrl.style.left = Math.max(8, Math.min(innerWidth - 330, rect.x)) + 'px';
+    ctrl.style.top = (below + 44 < innerHeight ? below : Math.max(8, rect.y - pad - 52)) + 'px';
+    layer.append(box, ctrl);
+    shadow.appendChild(layer);
+    recUI = { layer, time, sub };
+  }
+  function tickUI() {
+    if (!rec || !recUI) return;
+    const el2 = rec.frames.length ? rec.frames[rec.frames.length - 1].t - rec.frames[0].t : 0;
+    recUI.time.textContent = el2.toFixed(1) + 's';
+    recUI.sub.textContent = rec.frames.length + 'f' + (rec.preDur > 0.05 ? ` · 미리녹화 ${rec.preDur.toFixed(1)}s` : '') + (rec.video.paused ? ' · 일시정지됨' : '');
+  }
+
+  async function stopRecording(reason, discard) {
+    if (!rec || rec.stopped) return;
+    const r = rec; r.stopped = true; rec = null;
+    try { r.video.cancelVideoFrameCallback(r.handle); } catch (_) {}
+    clearInterval(r.timer); clearInterval(r.watch);
+    if (recUI) { recUI.layer.remove(); recUI = null; }
+    if (discard) { state = 'idle'; return; }
+    state = 'saving';
+    try {
+      await Promise.all(r.frames.map(f => f.p));
+      if (r.dropped) console.info('[SoopCap] dropped frames (encoder busy):', r.dropped);
+      const frames = buildTimeline(r.frames, r.fps);
+      if (frames.length < 2) { toast('녹화된 프레임이 부족해요', '영상이 재생 중일 때 다시 시도해 주세요.', null, true); return; }
+      lastCapture = { frames, width: r.ow, height: r.oh, fps: r.fps, fmt: r.fmt, arc: r.arc, meta: r.meta, quality: r.quality };
+      await saveCapture(lastCapture, 0, frames.length, r.fmt, reason);
+    } catch (err) {
+      console.error('[SoopCap]', err);
+      toast('저장 실패', String(err && err.message || err), null, true);
+    } finally {
+      state = 'idle';
+    }
+  }
+
+  // Convert sampled media timestamps into per-frame durations (ms).
+  function buildTimeline(raw, fps) {
+    const step = 1000 / fps;
+    const frames = raw.filter(f => f.blob);
+    return frames.map((f, i) => {
+      let d = i + 1 < frames.length ? (frames[i + 1].t - f.t) * 1000 : step;
+      if (!(d > 0) || d > 1000) d = step;
+      return { blob: f.blob, dur: d };
+    });
+  }
+
+  // ---------------------------------------------------------------- saving
+  function pageMeta() {
+    const h = location.hostname, p = location.pathname.split('/').filter(Boolean);
+    let streamer = '', type = 'live';
+    if (/^play\./.test(h)) { streamer = p[0] || ''; type = 'live'; }
+    else if (/^vod\./.test(h)) {
+      type = 'vod';
+      const a = document.querySelector('a[href*="ch.sooplive.co.kr/"], a[href*="bj.sooplive.co.kr/"], a[href*="ch.sooplive.com/"]');
+      if (a) { const m = a.href.match(/(?:ch|bj)\.sooplive\.co(?:m|\.kr)\/([A-Za-z0-9_]+)/); if (m) streamer = m[1]; }
+    } else if (/^(ch|bj)\./.test(h)) { streamer = p[0] || ''; type = 'vod'; }
+    let title = document.title.replace(/\s*[|\-–]\s*(SOOP|숲|아프리카TV).*$/i, '').trim();
+    return { streamer: streamer || 'soop', title, type };
+  }
+
+  // Fallback when the extension context is gone: plain <a download> into Chrome's default Downloads folder.
+  function directDownload(blob, filename) {
+    const name = filename.split('/').pop();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    (document.body || document.documentElement).appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return { ok: true, name, where: '다운로드 (확장 프로그램이 새로고침되어 기본 폴더에 저장)', fallback: false };
+  }
+
+  async function blobToDataUrl(blob) {
+    return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
+  }
+
+  async function saveCapture(cap, from, to, fmt, note) {
+    const frames = cap.frames.slice(from, to);
+    const dur = frames.reduce((a, f) => a + f.dur, 0) / 1000;
+    let blob, ext;
+    if (fmt === 'mp4') {
+      const t = toast('MP4 인코딩 중…', `${frames.length}프레임`, null, false, 0);
+      blob = await SCEnc.encodeMp4(frames, cap.width, cap.height, cap.fps, p => t.set('MP4 인코딩 중… ' + Math.round(p * 100) + '%'));
+      t.close(); ext = 'mp4';
+    } else {
+      blob = await SCEnc.muxAnimatedWebP(frames, cap.width, cap.height, 0); ext = 'webp';
+    }
+    const base = SC.renderTemplate(settings.template, {
+      ...cap.meta, width: cap.width, height: cap.height, dur: dur.toFixed(1), mode: cap.arc ? 'arcacon' : 'normal',
+    });
+    let res;
+    if (alive()) {
+      try { res = await chrome.runtime.sendMessage({ type: 'soopcap:save', filename: `${base}.${ext}`, dataUrl: await blobToDataUrl(blob) }); }
+      catch (err) { if (alive()) throw err; }
+    }
+    if (!res) res = directDownload(blob, `${base}.${ext}`); // extension was reloaded mid-capture: don't lose the file
+    if (!res || !res.ok) throw new Error(res && res.error || '저장 응답 없음');
+    const sizeMb = (blob.size / 1048576).toFixed(blob.size > 10485760 ? 1 : 2);
+    const warn = cap.arc && blob.size > 10 * 1048576 ? ' · ⚠ 아카콘 10MB 초과' : '';
+    if (settings.toast || warn || res.fallback) {
+      toast(`Saved as ${res.name}`,
+        `${res.where} · ${cap.width}×${cap.height} · ${dur.toFixed(1)}s · ${sizeMb}MB${warn}` + (res.fallback ? ' · 폴더 권한이 없어 다운로드 폴더에 저장됨' : '') + (note ? ` · ${note}` : ''),
+        [{ label: '자르기', primary: false, fn: openTrim }], false, 7000);
+    }
+  }
+
+  // ---------------------------------------------------------------- toast
+  let toastEl = null;
+  function toast(t1, t2, actions, isErr, ms = 5000) {
+    ensureHost();
+    if (toastEl) toastEl.remove();
+    const box = el('div', 'toast' + (isErr ? ' err' : ''));
+    const msg = el('div', 'msg');
+    const a = el('div', 't1'); a.textContent = t1;
+    const b = el('div', 't2'); b.textContent = t2 || '';
+    msg.append(a, b);
+    box.appendChild(msg);
+    const acts = el('div', 'acts');
+    (actions || []).forEach(x => { const btn = el('button', x.primary ? 'primary' : 'ghost'); btn.textContent = x.label; btn.onclick = () => { close(); x.fn(); }; acts.appendChild(btn); });
+    const xb = el('button', 'x', '×'); xb.onclick = () => close(); acts.appendChild(xb);
+    box.appendChild(acts);
+    shadow.appendChild(box);
+    toastEl = box;
+    let timer = ms ? setTimeout(close, ms) : 0;
+    box.addEventListener('mouseenter', () => clearTimeout(timer));
+    box.addEventListener('mouseleave', () => { if (ms) timer = setTimeout(close, 2500); });
+    function close() { clearTimeout(timer); box.remove(); if (toastEl === box) toastEl = null; }
+    return { close, set: (s) => { a.textContent = s; } };
+  }
+
+  // ---------------------------------------------------------------- trim editor
+  function openTrim() {
+    if (!lastCapture) return;
+    ensureHost();
+    const cap = lastCapture, N = cap.frames.length;
+    const starts = []; let acc = 0; cap.frames.forEach(f => { starts.push(acc); acc += f.dur; });
+    const total = acc;
+    let a = 0, b = N, pos = 0, playing = true, fmt = cap.arc ? 'webp' : cap.fmt;
+
+    const modal = el('div', 'modal');
+    const panel = el('div', 'panel');
+    const head = el('div', 'phead', `<h3>자르기${cap.arc ? ' <span class="badge">아카콘</span>' : ''}</h3>`);
+    const xb = el('button', 'x', '×'); head.appendChild(xb);
+    const stage = el('div', 'stage');
+    const cv = document.createElement('canvas'); cv.width = cap.width; cv.height = cap.height;
+    if (cap.arc) { cv.style.width = '320px'; cv.style.height = '320px'; cv.style.imageRendering = 'pixelated'; }
+    stage.appendChild(cv);
+    const body = el('div', 'pbody');
+    const range = el('div', 'range');
+    const track = el('div', 'track'), fill = el('div', 'fill'), ph = el('div', 'head');
+    const h1 = el('div', 'handle'), h2 = el('div', 'handle');
+    range.append(track, fill, ph, h1, h2);
+    const row = el('div', 'row');
+    const info = el('div', 'info');
+    const play = el('button', 'ghost', '일시정지');
+    const seg = el('div', 'seg');
+    const bw = el('button', '', 'WebP'), bm = el('button', '', 'MP4');
+    if (!cap.arc) seg.append(bw, bm);
+    const save = el('button', 'primary', '저장');
+    row.append(info, el('div', 'grow'), play, seg, save);
+    body.append(range, row);
+    panel.append(head, stage, body);
+    modal.appendChild(panel);
+    modal.style.pointerEvents = 'auto';
+    shadow.appendChild(modal);
+
+    const ctx = cv.getContext('2d');
+    const pct = i => (i >= N ? total : starts[i]) / total * 100;
+    const fmtT = ms => (ms / 1000).toFixed(2) + 's';
+    const refresh = () => {
+      h1.style.left = pct(a) + '%'; h2.style.left = pct(b) + '%';
+      fill.style.left = pct(a) + '%'; fill.style.width = (pct(b) - pct(a)) + '%';
+      ph.style.left = pct(pos) + '%';
+      const len = (b >= N ? total : starts[b]) - starts[a];
+      info.innerHTML = `<b>${fmtT(starts[a])}</b> – <b>${fmtT(b >= N ? total : starts[b])}</b> · ${fmtT(len)} · ${b - a}프레임 · ${cap.width}×${cap.height}`;
+      bw.className = fmt === 'webp' ? 'on' : ''; bm.className = fmt === 'mp4' ? 'on' : '';
+    };
+    let drawing = false, wantPos = -1;
+    const show = async (i) => {
+      wantPos = i;
+      if (drawing) return;
+      drawing = true;
+      while (wantPos >= 0) {
+        const k = wantPos; wantPos = -1;
+        try { const bmp = await createImageBitmap(cap.frames[k].blob); ctx.drawImage(bmp, 0, 0); bmp.close(); } catch (_) {}
+      }
+      drawing = false;
+    };
+    let timer = 0, alive = true;
+    const loop = () => {
+      if (!alive) return;
+      if (playing) { pos = pos + 1 >= b || pos < a ? a : pos + 1; show(pos); ph.style.left = pct(pos) + '%'; }
+      timer = setTimeout(loop, playing ? cap.frames[pos].dur : 100);
+    };
+    const idxAt = clientX => {
+      const r = track.getBoundingClientRect();
+      const ms = Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * total;
+      let i = 0; while (i < N && starts[i] + cap.frames[i].dur / 2 < ms) i++;
+      return i;
+    };
+    const drag = (which) => (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const wasPlaying = playing; playing = false;
+      const mv = ev => {
+        const i = idxAt(ev.clientX);
+        if (which === 1) { a = Math.min(i, b - 2); pos = a; } else { b = Math.max(i, a + 2); pos = b - 1; }
+        show(pos); refresh();
+      };
+      const up = () => { window.removeEventListener('pointermove', mv, true); window.removeEventListener('pointerup', up, true); playing = wasPlaying; pos = a; };
+      window.addEventListener('pointermove', mv, true); window.addEventListener('pointerup', up, true);
+    };
+    h1.addEventListener('pointerdown', drag(1)); h2.addEventListener('pointerdown', drag(2));
+    track.addEventListener('pointerdown', e => { const i = Math.min(Math.max(idxAt(e.clientX), a), b - 1); pos = i; show(i); refresh(); });
+    play.onclick = () => { playing = !playing; play.textContent = playing ? '일시정지' : '재생'; };
+    bw.onclick = () => { fmt = 'webp'; refresh(); }; bm.onclick = () => { fmt = 'mp4'; refresh(); };
+    const close = () => { alive = false; clearTimeout(timer); modal.remove(); window.removeEventListener('keydown', onKey, true); };
+    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } if (e.key === ' ') { e.preventDefault(); e.stopPropagation(); play.onclick(); } };
+    window.addEventListener('keydown', onKey, true);
+    xb.onclick = close;
+    modal.addEventListener('pointerdown', e => { if (e.target === modal) close(); });
+    save.onclick = async () => {
+      save.disabled = true; save.textContent = '저장 중…';
+      try {
+        let f = fmt; let w = cap.width, h = cap.height;
+        const c2 = f === 'mp4' && (w % 2 || h % 2) ? { ...cap, width: w - (w % 2), height: h - (h % 2) } : cap;
+        close();
+        await saveCapture(c2, a, b, f);
+      } catch (err) { toast('저장 실패', String(err && err.message || err), null, true); }
+    };
+    refresh(); show(0); loop();
+  }
+})();
