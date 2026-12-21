@@ -53,10 +53,11 @@
       .slice(0, 120);
   }
 
-  // ctx: { streamer, title, type, width, height, dur, mode }
+  // ctx: { streamer, nick, title, type, width, height, dur, mode }
   function renderTemplate(tpl, ctx, date = new Date()) {
     const map = {
       streamer: ctx.streamer || 'soop',
+      nick: ctx.nick || ctx.streamer || 'soop',
       title: ctx.title || '',
       type: ctx.type || 'live',
       mode: ctx.mode || 'normal',

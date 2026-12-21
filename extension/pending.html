@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>SoopCap 임시 보관함</title><link rel="stylesheet" href="ui.css">
+<style>
+  .wrap { max-width: 860px; margin: 0 auto; padding: 36px 24px 80px; }
+  .top { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .top img { width: 36px; height: 36px; }
+  .top h1 { font-size: 22px; font-weight: 700; flex: 1; }
+  .lead { color: var(--text2); font-size: 13px; margin: 0 0 20px; }
+  .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--bg2); border: 1px solid var(--surface2); border-radius: 14px; padding: 14px 16px; margin-bottom: 16px; }
+  .bar .grow { flex: 1; font-size: 13px; }
+  .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+  .card { background: var(--bg2); border: 1px solid var(--surface2); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+  .thumb { background: #0c0d0e; height: 170px; display: flex; align-items: center; justify-content: center; }
+  .thumb img, .thumb video { max-width: 100%; max-height: 100%; }
+  .meta { padding: 10px 12px 4px; font-size: 12px; color: var(--text2); }
+  .meta b { display: block; color: var(--text-strong); font-size: 13px; font-weight: 600; word-break: break-all; margin-bottom: 2px; }
+  .acts { display: flex; gap: 6px; padding: 8px 12px 12px; }
+  .acts button { flex: 1; padding: 7px 8px; }
+  .empty { text-align: center; color: var(--text2); padding: 60px 0; }
+  .ok { color: var(--accent-text); } .bad { color: var(--danger); }
+</style></head>
+<body><div class="wrap">
+  <div class="top"><img src="icons/128.png" alt=""><h1>임시 보관함</h1><a href="options.html" class="muted" style="font-size:13px">설정</a></div>
+  <p class="lead">저장 폴더 권한이 없거나 저장에 실패한 캡처가 여기에 안전하게 보관됩니다. 저장하면 보관함에서 자동으로 지워집니다.</p>
+  <div class="bar"><div class="grow" id="status"></div>
+    <button class="btn-primary" id="saveAll">권한 허용 후 모두 저장</button>
+    <button class="btn-ghost" id="dlAll">모두 다운로드 폴더로</button></div>
+  <div class="list" id="list"></div>
+</div>
+<script src="common.js"></script><script src="idb.js"></script><script src="saver.js"></script><script src="pending.js"></script>
+</body></html>

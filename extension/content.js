@@ -135,12 +135,22 @@
       .filter(c => c.cr && c.cr.vis && c.cr.vis.w > 40 && c.cr.vis.h > 40);
   }
   function videoAt(x, y, list) {
+    // The topmost <video> under the pointer wins. The Clip editor panel sits ABOVE the live player, which keeps
+    // playing underneath - "largest/playing" would grab the live video behind the panel.
+    try {
+      for (const node of document.elementsFromPoint(x, y)) {
+        if (node.tagName === 'VIDEO') { const c = list.find(c => c.v === node); if (c) return c; }
+      }
+    } catch (_) {}
     const hits = list.filter(c => x >= c.cr.vis.x && x <= c.cr.vis.x + c.cr.vis.w && y >= c.cr.vis.y && y <= c.cr.vis.y + c.cr.vis.h);
-    const pool = hits.length ? hits : list;
-    // prefer playing, then on-screen area
-    pool.sort((a, b) => (Number(!b.v.paused) - Number(!a.v.paused)) || (b.cr.vis.w * b.cr.vis.h - a.cr.vis.w * a.cr.vis.h));
-    return pool[0] || null;
+    if (hits.length) {
+      // pointer-events:none videos are invisible to elementsFromPoint: later in the DOM ~ painted on top
+      return hits.reduce((a, b) => (list.indexOf(b) > list.indexOf(a) ? b : a));
+    }
+    // pointer not over any video: prefer playing, then on-screen area
+    return list.slice().sort((a, b) => (Number(!b.v.paused) - Number(!a.v.paused)) || (b.cr.vis.w * b.cr.vis.h - a.cr.vis.w * a.cr.vis.h))[0] || null;
   }
+  function largest(list) { return list.reduce((a, b) => (b.cr.vis.w * b.cr.vis.h > a.cr.vis.w * a.cr.vis.h ? b : a)); }
 
   // ---------------------------------------------------------------- hotkey
   function matchHotkey(e) {
@@ -262,7 +272,9 @@
         } else r = { ...b };
       }
       finishSelect();
-      startRecording(cur.v, r);
+      // on a live page, recording something other than the main (largest) player = the Clip editor's video
+      const typeHint = /^play\./.test(location.hostname) && list.length > 1 && largest(list).v !== cur.v ? 'clip' : null;
+      startRecording(cur.v, r, typeHint);
     };
     const onKey = e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelSelect(); return; }
@@ -320,7 +332,7 @@
     pre = null;
   }
 
-  function startRecording(video, rect) {
+  function startRecording(video, rect, typeHint) {
     const cr = contentRect(video);
     // map viewport rect -> intrinsic video pixels
     let sx = (rect.x - cr.x) * cr.sx, sy = (rect.y - cr.y) * cr.sy;
@@ -348,7 +360,7 @@
     } catch (err) {
       stopPreroll();
       state = 'idle';
-      toast('이 영상은 캡처할 수 없어요', '브라우저가 영상 픽셀 접근을 막았습니다 (보호된 영상 또는 교차 출처).', null, true);
+      toast('이 영상은 캡처할 수 없어요', '브라우저가 영상 픽셀 접근을 막았습니다 (보호된 영상 또는 교차 출처).', [copyDiag('tainted', err, video)], true, 12000);
       console.warn('[SoopCap] tainted', err);
       return;
     }
@@ -358,7 +370,11 @@
     let s = pre && pre.video === video && !pre.stopped ? pre : null;
     pre = null;
     if (!s) { stopPreroll(); s = newSampler(video); schedule(s); }
-    Object.assign(s, { mode: 'rec', sx, sy, sw, sh, ow, oh, fmt, arc, canvas, ctx, quality, startWall: performance.now(), meta: pageMeta() });
+    const meta = pageMeta();
+    if (typeHint) meta.type = typeHint;
+    // ask the service worker for the real streamer (VOD/Clip: original streamer, not the uploader) while recording
+    const metaP = alive() ? chrome.runtime.sendMessage({ type: 'soopcap:meta', hint: { type: meta.type, title: meta.title } }).catch(() => null) : null;
+    Object.assign(s, { mode: 'rec', sx, sy, sw, sh, ow, oh, fmt, arc, canvas, ctx, quality, startWall: performance.now(), meta, metaP });
 
     // crop the buffered full frames in the background, one at a time
     const crop = { sx, sy, sw, sh, vw: video.videoWidth, vh: video.videoHeight };
@@ -469,12 +485,12 @@
       await Promise.all(r.frames.map(f => f.p));
       if (r.dropped) console.info('[SoopCap] dropped frames (encoder busy):', r.dropped);
       const frames = buildTimeline(r.frames, r.fps);
-      if (frames.length < 2) { toast('녹화된 프레임이 부족해요', '영상이 재생 중일 때 다시 시도해 주세요.', null, true); return; }
-      lastCapture = { frames, width: r.ow, height: r.oh, fps: r.fps, fmt: r.fmt, arc: r.arc, meta: r.meta, quality: r.quality };
+      if (frames.length < 2) { toast('녹화된 프레임이 부족해요', '선택한 영상이 재생 중일 때 다시 시도해 주세요.', [copyDiag('noframes', null, r.video, r)], true, 12000); return; }
+      lastCapture = { frames, width: r.ow, height: r.oh, fps: r.fps, fmt: r.fmt, arc: r.arc, meta: r.meta, metaP: r.metaP, quality: r.quality };
       await saveCapture(lastCapture, 0, frames.length, r.fmt, reason);
     } catch (err) {
       console.error('[SoopCap]', err);
-      toast('저장 실패', String(err && err.message || err), null, true);
+      toast('저장 실패', String(err && err.message || err), [copyDiag('save', err, r.video, r)], true, 12000);
     } finally {
       state = 'idle';
     }
@@ -496,13 +512,10 @@
     const h = location.hostname, p = location.pathname.split('/').filter(Boolean);
     let streamer = '', type = 'live';
     if (/^play\./.test(h)) { streamer = p[0] || ''; type = 'live'; }
-    else if (/^vod\./.test(h)) {
-      type = 'vod';
-      const a = document.querySelector('a[href*="ch.sooplive.co.kr/"], a[href*="bj.sooplive.co.kr/"], a[href*="ch.sooplive.com/"]');
-      if (a) { const m = a.href.match(/(?:ch|bj)\.sooplive\.co(?:m|\.kr)\/([A-Za-z0-9_]+)/); if (m) streamer = m[1]; }
-    } else if (/^(ch|bj)\./.test(h)) { streamer = p[0] || ''; type = 'vod'; }
+    else if (/^vod\./.test(h)) { type = 'vod'; } // streamer comes from the view API (see background resolveMeta)
+    else if (/^(ch|bj)\./.test(h)) { streamer = p[0] || ''; type = 'vod'; }
     let title = document.title.replace(/\s*[|\-–]\s*(SOOP|숲|아프리카TV).*$/i, '').trim();
-    return { streamer: streamer || 'soop', title, type };
+    return { streamer, nick: '', title, type };
   }
 
   // Fallback when the extension context is gone: plain <a download> into Chrome's default Downloads folder.
@@ -530,23 +543,79 @@
     } else {
       blob = await SCEnc.muxAnimatedWebP(frames, cap.width, cap.height, 0); ext = 'webp';
     }
+    const meta = await resolvedMeta(cap);
     const base = SC.renderTemplate(settings.template, {
-      ...cap.meta, width: cap.width, height: cap.height, dur: dur.toFixed(1), mode: cap.arc ? 'arcacon' : 'normal',
+      ...meta, width: cap.width, height: cap.height, dur: dur.toFixed(1), mode: cap.arc ? 'arcacon' : 'normal',
     });
+    const filename = `${base}.${ext}`;
     let res;
     if (alive()) {
-      try { res = await chrome.runtime.sendMessage({ type: 'soopcap:save', filename: `${base}.${ext}`, dataUrl: await blobToDataUrl(blob) }); }
+      try { res = await sendToBackground(blob, filename, { width: cap.width, height: cap.height, dur, streamer: meta.streamer, nick: meta.nick, arc: cap.arc }); }
       catch (err) { if (alive()) throw err; }
     }
-    if (!res) res = directDownload(blob, `${base}.${ext}`); // extension was reloaded mid-capture: don't lose the file
-    if (!res || !res.ok) throw new Error(res && res.error || '저장 응답 없음');
+    if (!res) res = directDownload(blob, filename); // extension was reloaded mid-capture: don't lose the file
     const sizeMb = (blob.size / 1048576).toFixed(blob.size > 10485760 ? 1 : 2);
     const warn = cap.arc && blob.size > 10 * 1048576 ? ' · ⚠ 아카콘 10MB 초과' : '';
-    if (settings.toast || warn || res.fallback) {
+    if (res.pending) {
+      // not written (e.g. folder permission missing) but safe in the extension's 임시 보관함
+      const why = res.reason === 'permission' ? '저장 폴더 쓰기 권한이 없어요' : res.reason === 'nofolder' ? '저장 폴더가 선택되지 않았어요' : (res.error || '저장하지 못했어요');
+      toast('임시 보관함에 보관했어요', `${why} · ${filename.split('/').pop()} · ${sizeMb}MB — 보관함에서 권한 허용 후 저장하세요`,
+        [{ label: '보관함 열기', primary: true, fn: openPending }, { label: '자르기', fn: openTrim }], true, 15000);
+      return;
+    }
+    if (!res.ok) throw new Error(res.error || '저장 응답 없음');
+    if (settings.toast || warn) {
       toast(`Saved as ${res.name}`,
-        `${res.where} · ${cap.width}×${cap.height} · ${dur.toFixed(1)}s · ${sizeMb}MB${warn}` + (res.fallback ? ' · 폴더 권한이 없어 다운로드 폴더에 저장됨' : '') + (note ? ` · ${note}` : ''),
+        `${res.where} · ${cap.width}×${cap.height} · ${dur.toFixed(1)}s · ${sizeMb}MB${warn}` + (note ? ` · ${note}` : ''),
         [{ label: '자르기', primary: false, fn: openTrim }], false, 7000);
     }
+  }
+
+  function openPending() { if (alive()) chrome.runtime.sendMessage({ type: 'soopcap:open-pending' }).catch(() => {}); }
+
+  async function resolvedMeta(cap) {
+    if (!cap.metaResolved) {
+      const r = cap.metaP ? await Promise.race([cap.metaP, new Promise(res => setTimeout(() => res(null), 3000))]) : null;
+      const m = { ...cap.meta };
+      if (r) {
+        if (r.streamer) m.streamer = r.streamer;
+        if (r.nick) m.nick = r.nick;
+        if (r.type && r.type !== 'live') m.type = r.type;
+        if (!m.title && r.title) m.title = r.title;
+      }
+      if (!m.streamer) m.streamer = 'soop';
+      cap.metaResolved = m;
+    }
+    return cap.metaResolved;
+  }
+
+  // Runtime messages are JSON and capped at 64MB: send the file in 6MB base64 chunks (multiple of 3 bytes).
+  async function sendToBackground(blob, filename, info) {
+    const CH = 6 * 1024 * 1024;
+    const total = Math.max(1, Math.ceil(blob.size / CH));
+    const b = await chrome.runtime.sendMessage({ type: 'soopcap:save-begin', filename, mime: blob.type, total, info });
+    if (!b || !b.ok) throw new Error((b && b.error) || '저장 시작 실패');
+    for (let i = 0; i < total; i++) {
+      const url = await blobToDataUrl(blob.slice(i * CH, (i + 1) * CH));
+      const r = await chrome.runtime.sendMessage({ type: 'soopcap:save-chunk', id: b.id, i, b64: url.slice(url.indexOf(',') + 1) });
+      if (!r || !r.ok) throw new Error((r && r.error) || '전송 실패');
+    }
+    return chrome.runtime.sendMessage({ type: 'soopcap:save-end', id: b.id });
+  }
+
+  // Error toasts carry a "copy details" button so problems on SOOP pages I can't see can be reported.
+  function copyDiag(kind, err, video, r) {
+    const info = {
+      v: chrome.runtime && chrome.runtime.getManifest ? chrome.runtime.getManifest().version : '?',
+      kind, error: err ? String(err && err.message || err) : null,
+      page: location.origin + location.pathname, frame: window === window.top ? 'top' : 'iframe',
+      videos: document.querySelectorAll('video').length,
+      video: video ? { src: (video.currentSrc || '').slice(0, 5) === 'blob:' ? 'blob' : (video.currentSrc || '').split('?')[0].slice(0, 80),
+        crossOrigin: video.crossOrigin, readyState: video.readyState, paused: video.paused, size: `${video.videoWidth}x${video.videoHeight}`,
+        rect: (() => { const b = video.getBoundingClientRect(); return `${Math.round(b.width)}x${Math.round(b.height)}`; })() } : null,
+      rec: r ? { frames: r.frames.length, dropped: r.dropped, out: `${r.ow}x${r.oh}`, fmt: r.fmt, preDur: r.preDur } : null,
+    };
+    return { label: '정보 복사', fn: () => navigator.clipboard.writeText(JSON.stringify(info)).catch(() => prompt('복사해서 보내 주세요', JSON.stringify(info))), keep: true };
   }
 
   // ---------------------------------------------------------------- toast
@@ -561,7 +630,7 @@
     msg.append(a, b);
     box.appendChild(msg);
     const acts = el('div', 'acts');
-    (actions || []).forEach(x => { const btn = el('button', x.primary ? 'primary' : 'ghost'); btn.textContent = x.label; btn.onclick = () => { close(); x.fn(); }; acts.appendChild(btn); });
+    (actions || []).forEach(x => { const btn = el('button', x.primary ? 'primary' : 'ghost'); btn.textContent = x.label; btn.onclick = () => { if (!x.keep) close(); x.fn(); if (x.keep) btn.textContent = '복사됨'; }; acts.appendChild(btn); });
     const xb = el('button', 'x', '×'); xb.onclick = () => close(); acts.appendChild(xb);
     box.appendChild(acts);
     shadow.appendChild(box);

@@ -19,7 +19,7 @@ A Chrome extension that captures animated images (WebP/MP4) from SOOP live strea
 
 ## Save location
 - **Chrome downloads folder**: saves to a subfolder of your Downloads folder. Always works.
-- **Custom folder**: any folder you pick. If Chrome asks for permission, choose "Allow on every visit". If the permission is missing, the file goes to your Downloads folder instead and you'll get a notice.
+- **Custom folder**: any folder you pick. If Chrome asks for permission, choose "Allow on every visit". If the permission is missing, the capture is kept in **임시 보관함** (temporary storage: the popup's link, or the toast's 보관함 열기 button) until you grant permission and save it, or send it to Downloads.
 
 ## Distribution
 See [DISTRIBUTION.md](DISTRIBUTION.md). Build the store zip with `powershell -ExecutionPolicy Bypass -File scripts\package.ps1`.

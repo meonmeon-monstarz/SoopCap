@@ -12,6 +12,8 @@
   $('arc').onchange = async e => { s = await SC.setSettings({ arcacon: e.target.checked }); render(); };
   document.querySelectorAll('.seg button').forEach(b => b.onclick = async () => { if (s.arcacon) return; s = await SC.setSettings({ format: b.dataset.v }); render(); });
   $('opt').onclick = () => chrome.runtime.openOptionsPage();
+  $('pend').onclick = () => { chrome.tabs.create({ url: chrome.runtime.getURL('pending.html') }); window.close(); };
+  chrome.action.getBadgeText({}).then(t => { if (t) $('pend').textContent = `임시 보관함 (${t})`; });
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const ok = tab && /^https?:\/\/([^/]+\.)?(sooplive\.co\.kr|sooplive\.com|afreecatv\.com)\//.test(tab.url || '');
   if (!ok) { $('go').disabled = true; $('go').style.opacity = .4; $('warn').style.display = 'block'; }

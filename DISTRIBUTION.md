@@ -15,7 +15,7 @@
 3. **Public GitHub repository**: the source, `PRIVACY.md` (the privacy policy URL the store asks for), and Releases with the zip plus its `.sha256`. Anyone can then check that the store version matches the source.
 
 ## What is already in place to avoid looking malicious
-- **Minimal permissions:** `storage`, `downloads`, `scripting` (re-attaches to open SOOP tabs after an update), and SOOP domains only. No `<all_urls>`, `tabs`, `cookies` or `webRequest`.
+- **Minimal permissions:** `storage`, `downloads`, `scripting` (re-attaches to open SOOP tabs after an update), `offscreen` (blob URLs for large downloads), and SOOP domains only. No `<all_urls>`, `tabs`, `cookies` or `webRequest`.
 - **Code:** no external network requests and no remote code. Bundled libraries are readable and not minified (mp4-muxer MIT, Pretendard OFL).
 - **Not presented as SOOP's own product:**
   - The name and description say "비공식" (unofficial).

@@ -6,7 +6,7 @@
   const seg = (id, key, conv = v => v) => document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => set({ [key]: conv(b.dataset.v) }));
 
   const TOKENS = [
-    ['{streamer}', '스트리머 ID'], ['{title}', '페이지 제목'], ['{type}', 'live/vod'], ['{mode}', 'normal/arcacon'],
+    ['{streamer}', '스트리머 ID'], ['{nick}', '스트리머 닉네임'], ['{title}', '페이지 제목'], ['{type}', 'live/vod'], ['{mode}', 'normal/arcacon'],
     ['{YYYY}', '연'], ['{MM}', '월'], ['{DD}', '일'], ['{hh}', '시'], ['{mm}', '분'], ['{ss}', '초'], ['{ms}', '밀리초'],
     ['{date}', 'YYYYMMDD'], ['{time}', 'hhmmss'], ['{width}', '가로'], ['{height}', '세로'], ['{dur}', '길이(초)'],
   ];
@@ -43,7 +43,7 @@
     preview();
   }
   function preview() {
-    const name = SC.renderTemplate($('tpl').value, { streamer: 'soopstreamer', title: '방송 제목', type: 'live', width: 1280, height: 720, dur: '4.2', mode: s.arcacon ? 'arcacon' : 'normal' });
+    const name = SC.renderTemplate($('tpl').value, { streamer: 'soopstreamer', nick: '숲스트리머', title: '방송 제목', type: 'live', width: 1280, height: 720, dur: '4.2', mode: s.arcacon ? 'arcacon' : 'normal' });
     $('pv').textContent = (s.saveMode === 'downloads' ? '다운로드/' + (s.subfolder ? SC.sanitize(s.subfolder) + '/' : '') : ($('fname').textContent.replace('📁 ', '') + '/')) + name + '.' + (s.arcacon ? 'webp' : s.format);
   }
 
