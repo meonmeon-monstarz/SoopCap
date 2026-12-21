@@ -1,0 +1,62 @@
+# Push a tag like v0.2.1 (must equal extension/manifest.json "version") to:
+#   build the zip -> upload + submit it to the Chrome Web Store -> create the GitHub Release.
+# Run manually (Actions > Release > Run workflow) to only verify the store credentials.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CWS_PUBLISHER_ID: a7550949-0163-44b0-960d-18f7ed9bf133
+  CWS_EXTENSION_ID: fchdnajblnlaaajfbegonbhfpggokejh
+
+jobs:
+  check-credentials:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/cws-publish.mjs --check
+        env:
+          CWS_SA_KEY: ${{ secrets.CWS_SA_KEY }}
+
+  release:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+
+      - name: Check tag matches manifest version
+        run: |
+          V=$(jq -r .version extension/manifest.json)
+          if [ "v$V" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match manifest version $V"; exit 1
+          fi
+          echo "V=$V" >> "$GITHUB_ENV"
+
+      - name: Build zip
+        run: |
+          mkdir -p dist
+          (cd extension && zip -qr -X "../dist/soopcap-$V.zip" .)
+          (cd dist && sha256sum "soopcap-$V.zip" > "soopcap-$V.zip.sha256" && cat "soopcap-$V.zip.sha256")
+
+      - name: Upload and submit to Chrome Web Store
+        run: node scripts/cws-publish.mjs "dist/soopcap-$V.zip"
+        env:
+          CWS_SA_KEY: ${{ secrets.CWS_SA_KEY }}
+
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "dist/soopcap-$V.zip" "dist/soopcap-$V.zip.sha256" \
+            --title "SoopCap $GITHUB_REF_NAME" --generate-notes

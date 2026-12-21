@@ -28,3 +28,32 @@
 2. Run `powershell -ExecutionPolicy Bypass -File scripts\package.ps1`.
 3. Upload the new zip in the store dashboards.
 4. Create a GitHub Release and attach the zip and `.sha256`.
+
+## Automatic Chrome Web Store releases (GitHub Actions)
+
+Store listing: https://chromewebstore.google.com/detail/fchdnajblnlaaajfbegonbhfpggokejh
+
+Pushing a version tag runs [.github/workflows/release.yml](.github/workflows/release.yml), which:
+1. checks that the tag equals `version` in `extension/manifest.json`,
+2. builds the zip and its `.sha256`,
+3. uploads the zip to the store and submits it for review (Chrome Web Store API v2, via `scripts/cws-publish.mjs`),
+4. creates the GitHub Release with both files.
+
+Google still reviews every version. If a version adds a permission, enter its justification in the Developer Dashboard before (or right after) tagging.
+
+### One-time setup
+1. **Google Cloud**: https://console.cloud.google.com → create or select a project → search **Chrome Web Store API** → **Enable**.
+2. **Service account**: IAM & Admin → [Service accounts](https://console.cloud.google.com/iam-admin/serviceaccounts) → **Create service account** (any name, e.g. `soopcap-publisher`). You don't need to add any roles.
+3. **JSON key**: open the service account → **Keys** → **Add key** → **Create new key** → **JSON**. A `.json` file downloads. Treat it like a password and never commit it.
+4. **Give it store access**: [Developer Dashboard](https://chrome.google.com/webstore/devconsole) → **Account** → add the service account's email (`…@….iam.gserviceaccount.com`). A publisher can only have one service account.
+5. **GitHub secret**: repo → Settings → Secrets and variables → Actions → **New repository secret**. Name it `CWS_SA_KEY` and paste the **entire contents** of the JSON file.
+6. **Check**: Actions → **Release** → **Run workflow**. The "check-credentials" job should print `Credentials OK`. Then you can delete the downloaded JSON file.
+
+Your Google account also needs 2-Step Verification turned on to publish updates.
+
+### Releasing a new version
+```
+# 1. bump "version" in extension/manifest.json, commit
+git tag v0.2.1
+git push origin main --tags
+```

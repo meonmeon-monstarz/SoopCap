@@ -7,3 +7,5 @@ Thumbs.db
 .claude/
 chat.txt
 icon/
+*service-account*.json
+cws-key*.json
