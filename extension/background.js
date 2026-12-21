@@ -125,6 +125,11 @@ async function resolveMeta(tabUrl, hint) {
     } else if (/^(ch|bj)\./.test(u.hostname) && p[0]) {
       out.streamer = p[0];
     }
+    // Clip editor opens in its own tab: stbbs.<domain>/vodclip/index.php/?bj_id=<id>&broad_no=...
+    const q = u.searchParams;
+    const qid = q.get('bj_id') || q.get('szBjId') || q.get('bjid') || q.get('bid');
+    if (!out.streamer && qid) out.streamer = qid;
+    if (/vodclip|clip/i.test(u.pathname)) out.type = 'clip';
     if (out.streamer && !out.nick) out.nick = await nickOf(out.streamer, root);
   } catch (err) {
     console.warn('[SoopCap] meta lookup failed', err);

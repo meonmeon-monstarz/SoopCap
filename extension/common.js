@@ -13,13 +13,17 @@
     arcaconSize: 200,
     saveMode: 'downloads',   // 'downloads' | 'folder'
     subfolder: 'SoopCap',
-    template: '{streamer}_{YYYY}{MM}{DD}_{hh}{mm}{ss}',
+    template: '{nick}_{YYYY}{MM}{DD}_{hh}{mm}{ss}',
     toast: true,
   };
 
+  const LEGACY_DEFAULT_TEMPLATE = '{streamer}_{YYYY}{MM}{DD}_{hh}{mm}{ss}';
+
   async function getSettings() {
     const s = await chrome.storage.local.get('settings');
-    return Object.assign({}, DEFAULTS, s.settings || {});
+    const out = Object.assign({}, DEFAULTS, s.settings || {});
+    if (out.template === LEGACY_DEFAULT_TEMPLATE) out.template = DEFAULTS.template; // untouched old default -> {nick}
+    return out;
   }
   async function setSettings(patch) {
     const cur = await getSettings();

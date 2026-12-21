@@ -514,6 +514,9 @@
     if (/^play\./.test(h)) { streamer = p[0] || ''; type = 'live'; }
     else if (/^vod\./.test(h)) { type = 'vod'; } // streamer comes from the view API (see background resolveMeta)
     else if (/^(ch|bj)\./.test(h)) { streamer = p[0] || ''; type = 'vod'; }
+    const q = new URLSearchParams(location.search); // Clip editor tab: stbbs.../vodclip/?bj_id=<id>
+    if (!streamer) streamer = q.get('bj_id') || q.get('szBjId') || q.get('bjid') || '';
+    if (/vodclip|clip/i.test(location.pathname)) type = 'clip';
     let title = document.title.replace(/\s*[|\-–]\s*(SOOP|숲|아프리카TV).*$/i, '').trim();
     return { streamer, nick: '', title, type };
   }
