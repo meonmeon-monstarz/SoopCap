@@ -546,6 +546,10 @@
     } else {
       blob = await SCEnc.muxAnimatedWebP(frames, cap.width, cap.height, 0); ext = 'webp';
     }
+    // copy right away, while the page still has focus from the stop key/click
+    const copied = settings.clipboard ? await copyBlob(blob) : null;
+    const copyBtn = { label: '복사', fn: () => copyBlob(blob), keep: true };
+    const clipNote = copied === true ? ' · 클립보드에 복사됨' : copied === false ? ' · ⚠ 클립보드 복사 실패 — 복사 버튼을 눌러 주세요' : '';
     const meta = await resolvedMeta(cap);
     const base = SC.renderTemplate(settings.template, {
       ...meta, width: cap.width, height: cap.height, dur: dur.toFixed(1), mode: cap.arc ? 'arcacon' : 'normal',
@@ -563,15 +567,28 @@
       // not written (e.g. folder permission missing) but safe in the extension's 임시 보관함
       const why = res.reason === 'permission' ? '저장 폴더 쓰기 권한이 없어요' : res.reason === 'nofolder' ? '저장 폴더가 선택되지 않았어요' : (res.error || '저장하지 못했어요');
       toast('임시 보관함에 보관했어요', `${why} · ${filename.split('/').pop()} · ${sizeMb}MB — 보관함에서 권한 허용 후 저장하세요`,
-        [{ label: '보관함 열기', primary: true, fn: openPending }, { label: '자르기', fn: openTrim }], true, 15000);
+        [{ label: '보관함 열기', primary: true, fn: openPending }, copyBtn, { label: '자르기', fn: openTrim }], true, 15000);
       return;
     }
     if (!res.ok) throw new Error(res.error || '저장 응답 없음');
-    if (settings.toast || warn) {
+    if (settings.toast || warn || copied === false) {
       toast(`Saved as ${res.name}`,
-        `${res.where} · ${cap.width}×${cap.height} · ${dur.toFixed(1)}s · ${sizeMb}MB${warn}` + (note ? ` · ${note}` : ''),
-        [{ label: '자르기', primary: false, fn: openTrim }], false, 7000);
+        `${res.where} · ${cap.width}×${cap.height} · ${dur.toFixed(1)}s · ${sizeMb}MB${warn}${clipNote}` + (note ? ` · ${note}` : ''),
+        [copyBtn, { label: '자르기', primary: false, fn: openTrim }], false, copied === false ? 12000 : 7000);
     }
+  }
+
+  // Chrome's clipboard can't hold an animated WebP/MP4 as an image, so put it in as HTML:
+  // web editors (e.g. Arca.live) paste the <img>/<video> and keep the animation.
+  async function copyBlob(blob) {
+    try {
+      const url = await blobToDataUrl(blob);
+      const tag = blob.type === 'video/mp4' ? `<video src="${url}" autoplay loop muted playsinline></video>` : `<img src="${url}">`;
+      const items = { 'text/html': new Blob([tag], { type: 'text/html' }) };
+      if (blob.type === 'image/webp' && ClipboardItem.supports && ClipboardItem.supports('web image/webp')) items['web image/webp'] = blob;
+      await navigator.clipboard.write([new ClipboardItem(items)]);
+      return true;
+    } catch (err) { console.warn('[SoopCap] clipboard copy failed', err); return false; }
   }
 
   function openPending() { if (alive()) chrome.runtime.sendMessage({ type: 'soopcap:open-pending' }).catch(() => {}); }
@@ -633,7 +650,7 @@
     msg.append(a, b);
     box.appendChild(msg);
     const acts = el('div', 'acts');
-    (actions || []).forEach(x => { const btn = el('button', x.primary ? 'primary' : 'ghost'); btn.textContent = x.label; btn.onclick = () => { if (!x.keep) close(); x.fn(); if (x.keep) btn.textContent = '복사됨'; }; acts.appendChild(btn); });
+    (actions || []).forEach(x => { const btn = el('button', x.primary ? 'primary' : 'ghost'); btn.textContent = x.label; btn.onclick = () => { if (!x.keep) close(); const r = x.fn(); if (x.keep) Promise.resolve(r).then(ok => { btn.textContent = ok === false ? '복사 실패' : '복사됨'; }); }; acts.appendChild(btn); });
     const xb = el('button', 'x', '×'); xb.onclick = () => close(); acts.appendChild(xb);
     box.appendChild(acts);
     shadow.appendChild(box);

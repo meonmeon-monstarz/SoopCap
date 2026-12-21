@@ -16,6 +16,7 @@ A Chrome extension that captures animated images (WebP/MP4) from SOOP live strea
 | Stop recording | Press the hotkey again, or click the ■ Stop button |
 | Cancel | `Esc` during selection, or **Cancel** while recording |
 | Trim | **Trim** button on the save notification, or **Trim last capture** in the popup |
+| Copy to clipboard | Turn on **클립보드에 자동 복사** in the popup or settings, or press **복사** on the save notification. Paste with `Ctrl+V` into a web editor such as an Arca.live post; the animation is kept. Chrome can't copy animated images as image files, so apps that only take image files (Discord, KakaoTalk) won't paste it |
 
 ## Save location
 - **Chrome downloads folder**: saves to a subfolder of your Downloads folder. Always works.

@@ -35,7 +35,7 @@
     $('q').value = Math.round(s.quality * 100); $('qv').textContent = Math.round(s.quality * 100);
     $('maxsec').value = s.maxSeconds;
     $('pre').checked = s.preroll; $('presec').value = s.prerollSeconds; $('presec').disabled = !s.preroll;
-    $('arc').checked = s.arcacon; $('toast').checked = s.toast;
+    $('arc').checked = s.arcacon; $('toast').checked = s.toast; $('clip').checked = s.clipboard;
     document.querySelectorAll('input[name=sm]').forEach(r => r.checked = r.value === s.saveMode);
     $('r-dl').classList.toggle('on', s.saveMode === 'downloads'); $('r-fd').classList.toggle('on', s.saveMode === 'folder');
     if (document.activeElement !== $('sub')) $('sub').value = s.subfolder;
@@ -69,6 +69,7 @@
   $('presec').onchange = e => set({ prerollSeconds: Math.max(1, Math.min(15, +e.target.value || 5)) });
   $('arc').onchange = e => set({ arcacon: e.target.checked });
   $('toast').onchange = e => set({ toast: e.target.checked });
+  $('clip').onchange = e => set({ clipboard: e.target.checked });
   document.querySelectorAll('input[name=sm]').forEach(r => r.onchange = () => set({ saveMode: r.value }));
   $('sub').onchange = e => set({ subfolder: SC.sanitize(e.target.value) });
   $('tpl').oninput = preview;

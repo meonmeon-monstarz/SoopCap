@@ -15,6 +15,7 @@
     subfolder: 'SoopCap',
     template: '{nick}_{YYYY}{MM}{DD}_{hh}{mm}{ss}',
     toast: true,
+    clipboard: false,        // copy each capture to the clipboard (as HTML <img>, so editors keep the animation)
   };
 
   const LEGACY_DEFAULT_TEMPLATE = '{streamer}_{YYYY}{MM}{DD}_{hh}{mm}{ss}';

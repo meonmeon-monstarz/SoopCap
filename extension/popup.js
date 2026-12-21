@@ -4,11 +4,13 @@
   const render = () => {
     $('hk').textContent = SC.hotkeyLabel(s.hotkey);
     $('arc').checked = s.arcacon;
+    $('clip').checked = s.clipboard;
     $('arcdesc').textContent = `1:1 고정 · ${s.arcaconSize}×${s.arcaconSize} WebP`;
     $('fmtrow').style.opacity = s.arcacon ? .4 : 1;
     document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.v === (s.arcacon ? 'webp' : s.format)));
   };
   render();
+  $('clip').onchange = async e => { s = await SC.setSettings({ clipboard: e.target.checked }); render(); };
   $('arc').onchange = async e => { s = await SC.setSettings({ arcacon: e.target.checked }); render(); };
   document.querySelectorAll('.seg button').forEach(b => b.onclick = async () => { if (s.arcacon) return; s = await SC.setSettings({ format: b.dataset.v }); render(); });
   $('opt').onclick = () => chrome.runtime.openOptionsPage();
