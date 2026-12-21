@@ -47,13 +47,14 @@ Google still reviews every version. If a version adds a permission, enter its ju
 3. **JSON key**: open the service account → **Keys** → **Add key** → **Create new key** → **JSON**. A `.json` file downloads. Treat it like a password and never commit it.
 4. **Give it store access**: [Developer Dashboard](https://chrome.google.com/webstore/devconsole) → **Account** → add the service account's email (`…@….iam.gserviceaccount.com`). A publisher can only have one service account.
 5. **GitHub secret**: repo → Settings → Secrets and variables → Actions → **New repository secret**. Name it `CWS_SA_KEY` and paste the **entire contents** of the JSON file.
-6. **Check**: Actions → **Release** → **Run workflow**. The "check-credentials" job should print `Credentials OK`. Then you can delete the downloaded JSON file.
+6. **Check**: Actions → **Release** → **Run workflow**. (Release only shows up once the workflow file is pushed to `main`.) The "check-credentials" job should print `Credentials OK`. Then you can delete the downloaded JSON file.
 
 Your Google account also needs 2-Step Verification turned on to publish updates.
 
 ### Releasing a new version
+Step-by-step guide with screenshots: [docs/release/RELEASING.md](docs/release/RELEASING.md). In short:
 ```
-# 1. bump "version" in extension/manifest.json, commit
-git tag v0.2.1
-git push origin main --tags
+# 1. bump "version" in extension/manifest.json, commit, push
+git tag v1.0.1
+git push origin v1.0.1
 ```
