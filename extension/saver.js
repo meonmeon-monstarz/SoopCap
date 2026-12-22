@@ -10,8 +10,8 @@
     return `${stem}-${Date.now()}${ext}`;
   }
   /** returns { ok, name, where } or { ok:false, reason:'nofolder'|'permission'|'error', error } */
-  async function writeToFolder(filename, blob) {
-    const h = await SCdb.idbGet('dirHandle').catch(() => null);
+  async function writeToFolder(filename, blob, kind) {
+    const h = await SCdb.idbGet(kind === 'video' ? 'videoDirHandle' : 'dirHandle').catch(() => null);
     if (!h) return { ok: false, reason: 'nofolder', error: '저장 폴더가 선택되지 않았어요' };
     if ((await h.queryPermission({ mode: 'readwrite' })) !== 'granted') return { ok: false, reason: 'permission', error: '폴더 쓰기 권한이 없어요' };
     try {
@@ -27,8 +27,9 @@
       return { ok: false, reason: 'error', error: String(err && err.message || err) };
     }
   }
-  function downloadsRel(settings, filename) {
-    const sub = SC.sanitize(settings.subfolder || '').replace(/^\.+/, '');
+  function downloadsRel(settings, filename, kind) {
+    const raw = kind === 'video' ? settings.videoSubfolder : settings.subfolder;
+    const sub = String(raw || '').split('/').map(x => SC.sanitize(x).replace(/^\.+/, '')).filter(Boolean).join('/');
     return { rel: (sub ? sub + '/' : '') + filename, where: '다운로드' + (sub ? '/' + sub : '') };
   }
   /** chrome.downloads + wait until finished. */

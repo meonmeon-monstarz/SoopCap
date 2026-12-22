@@ -32,6 +32,7 @@ SOOP 영상 플레이어의 선택한 영역을 애니메이션 이미지(WebP) 
 | `storage` | 단축키·형식·저장 위치·파일 이름 템플릿 설정 저장 |
 | `downloads` | 캡처 결과를 Chrome 다운로드 폴더(하위 폴더)에 저장 |
 | `offscreen` | 서비스 워커는 blob URL을 만들 수 없어서, 큰 캡처 파일을 다운로드 폴더에 저장할 때 숨겨진 offscreen 문서에서 blob URL을 만들어 chrome.downloads에 넘기기 위해 사용 (BLOBS 용도만) |
+| `declarativeNetRequestWithHostAccess` | 영상 캡처: SOOP의 Clip(10분 다시보기) API는 Clip 편집 창에서 온 요청에만 응답해서, SoopCap이 그 API를 부를 때만 Referer 헤더를 Clip 편집 창 주소로 맞춥니다. 확장 프로그램 자체 요청(탭 밖)과 stbbs.sooplive.com의 두 주소에만 적용되며, 사용자가 보는 페이지의 요청은 바꾸지 않습니다 |
 | `scripting` | 확장 프로그램 설치·업데이트 시 이미 열려 있는 SOOP 탭에 콘텐츠 스크립트를 다시 넣어, 새로고침 없이 단축키가 계속 동작하도록 함 |
 | 호스트 `*.sooplive.co.kr`, `*.sooplive.com`, `*.afreecatv.com` | 해당 사이트의 `<video>` 요소에서 프레임을 읽고 영역 선택 화면을 표시하기 위한 콘텐츠 스크립트 실행 (다른 사이트에는 접근하지 않음) |
 | 원격 코드 | 사용하지 않음 — 모든 코드가 패키지에 포함 (mp4-muxer MIT, Pretendard OFL) |

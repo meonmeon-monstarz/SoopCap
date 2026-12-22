@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>SoopCap 영상 캡처</title>
+<link rel="stylesheet" href="ui.css">
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; overflow: hidden; user-select: none; }
+  header { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--surface2); }
+  header img { width: 22px; height: 22px; }
+  header h1 { font-size: 15px; }
+  header .src { color: var(--text2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  main { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 14px 18px; min-height: 0; }
+  #stage { flex: 1; min-height: 0; background: #000; border-radius: 10px; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+  #stage video { max-width: 100%; max-height: 100%; display: block; }
+  #busy { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: var(--bg2); }
+  #busy .t { color: var(--text-strong); font-weight: 600; }
+  .bar { width: 260px; height: 6px; background: var(--surface3); border-radius: 99px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+  #busy.err .t { color: var(--danger); }
+  #busy .sub { color: var(--text2); font-size: 13px; max-width: 80%; text-align: center; white-space: pre-line; }
+  #tl { position: relative; height: 44px; background: var(--surface2); border-radius: 8px; cursor: pointer; }
+  #tl .sel { position: absolute; top: 0; bottom: 0; background: rgba(1,130,255,.22); border: 2px solid var(--accent); border-radius: 8px; cursor: grab; }
+  #tl .h { position: absolute; top: -2px; bottom: -2px; width: 14px; background: var(--accent); cursor: ew-resize; border-radius: 6px; }
+  #tl .h::after { content: ''; position: absolute; left: 5px; top: 14px; bottom: 14px; width: 4px; border-left: 1.5px solid #fff; border-right: 1.5px solid #fff; }
+  #tl .h.l { left: -8px; } #tl .h.r { right: -8px; }
+  #tl .ph { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #fff; pointer-events: none; box-shadow: 0 0 4px #000; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .row .sp { flex: 1; }
+  #range { font-variant-numeric: tabular-nums; color: var(--text-strong); font-weight: 600; }
+  #est { color: var(--text2); font-size: 13px; }
+  #save { padding: 11px 22px; font-size: 14px; }
+  .lbl { color: var(--text2); font-size: 13px; }
+  #play { width: 40px; padding: 8px 0; }
+  .hint { color: var(--text3); font-size: 12px; }
+  body.clip #tlwrap, body.clip #ctrl, body.clip .hint { display: none; }
+  body.clip #stage { background: var(--bg2); }
+</style></head>
+<body>
+<header><img src="icons/48.png" alt=""><h1>영상 캡처</h1><span class="src" id="src"></span><button class="btn-ghost" id="close">닫기</button></header>
+<main>
+  <div id="stage"><video id="v" playsinline></video>
+    <div id="busy"><div class="t" id="bt">영상 정보를 확인하는 중…</div><div class="bar"><i id="bp"></i></div><div class="sub" id="bs"></div></div>
+  </div>
+  <div id="tlwrap"><div id="tl"><div class="sel" id="sel"><div class="h l" id="hl"></div><div class="h r" id="hr"></div></div><div class="ph" id="ph"></div></div></div>
+  <div class="row" id="ctrl">
+    <button class="btn-ghost" id="play" title="재생/정지 (Space)">▶</button>
+    <span id="range">-</span><span id="est"></span>
+    <span class="sp"></span>
+    <span class="lbl">화질</span>
+    <div class="seg" id="q"><button data-v="source">원본</button><button data-v="1080p30">1080p30</button><button data-v="720p30">720p30</button></div>
+    <label class="lbl" title="아카라이브는 영상 하나에 50MB 미만만 올라가요">50MB 분할</label><label class="switch"><input type="checkbox" id="split"><span></span></label>
+    <button class="btn-primary" id="save">저장 <span class="kbd" style="background:rgba(255,255,255,.2)">Enter</span></button>
+  </div>
+  <div class="hint">Space 재생 · I / O 시작점·끝점을 현재 위치로 · ← → 1초 이동 · Enter 저장 · Esc 닫기</div>
+</main>
+<script src="common.js"></script><script src="idb.js"></script>
+<script src="vendor/mp4-muxer.js"></script><script src="vcap.js"></script><script src="video.js"></script>
+</body></html>

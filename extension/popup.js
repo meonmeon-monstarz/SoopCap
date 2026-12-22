@@ -3,6 +3,7 @@
   let s = await SC.getSettings();
   const render = () => {
     $('hk').textContent = SC.hotkeyLabel(s.hotkey);
+    $('vhk').textContent = SC.hotkeyLabel(s.videoHotkey);
     $('arc').checked = s.arcacon;
     $('clip').checked = s.clipboard;
     $('arcdesc').textContent = `1:1 고정 · ${s.arcaconSize}×${s.arcaconSize} WebP`;

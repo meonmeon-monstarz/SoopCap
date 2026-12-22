@@ -14,10 +14,10 @@
   .item .t { font-weight: 600; color: var(--text-strong); }
   .item .d { font-size: 12px; color: var(--text2); margin-top: 2px; }
   .item .r { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-  #hkbtn { min-width: 150px; background: var(--surface); border: 1px solid var(--surface2); color: var(--text-strong); }
-  #hkbtn.rec { border-color: var(--accent); color: var(--accent-text); }
+  #hkbtn, .hkb { min-width: 150px; background: var(--surface); border: 1px solid var(--surface2); color: var(--text-strong); }
+  #hkbtn.rec, .hkb.rec { border-color: var(--accent); color: var(--accent-text); }
   .stack { flex-direction: column; align-items: stretch; }
-  #tpl { width: 100%; font-family: Consolas, 'SoopCap Pretendard', monospace; }
+  #tpl, #vtpl { width: 100%; font-family: Consolas, 'SoopCap Pretendard', monospace; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .chip { background: var(--surface); border: 1px solid var(--surface2); color: var(--text); border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 500; }
   .chip:hover { border-color: var(--accent); color: var(--accent-text); }
@@ -30,12 +30,19 @@
   .radios { display: flex; flex-direction: column; gap: 8px; }
   .status { font-size: 12px; } .ok { color: #44a3ff; } .bad { color: var(--danger); }
   #q { width: 160px; } #qv { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+  .tabs { display: flex; gap: 4px; margin: 0 0 18px; border-bottom: 1px solid var(--surface2); position: sticky; top: 0; background: var(--bg); z-index: 5; padding-top: 6px; }
+  .tabs button { background: none; border-radius: 0; padding: 12px 18px; font-size: 15px; color: var(--text2); border-bottom: 2px solid transparent; margin-bottom: -1px; display: flex; gap: 8px; align-items: center; }
+  .tabs button.on { color: var(--text-strong); border-bottom-color: var(--accent); }
+  .group { display: none; } .group.on { display: block; }
   #saved { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--surface); border: 1px solid var(--surface2); padding: 8px 14px; border-radius: 10px; font-size: 13px; opacity: 0; transition: .2s; pointer-events: none; }
   #saved.show { opacity: 1; }
 </style></head>
 <body><div class="wrap">
-  <div class="top"><img src="icons/128.png" alt=""><div><h1>SoopCap 설정</h1><p>SOOP 라이브 · 다시보기 · 클립 화면에서 단축키로 영역을 지정해 UI 없이 영상만 움짤로 저장합니다.</p></div></div>
+  <div class="top"><img src="icons/128.png" alt=""><div><h1>SoopCap 설정</h1><p>SOOP 라이브 · 다시보기 · 클립에서 UI 없이 움짤을 만들거나, 소리까지 포함한 영상을 바로 저장합니다.</p></div></div>
 
+  <nav class="tabs" id="tabs"><button data-tab="gif">움짤 캡처</button><button data-tab="video">영상 캡처 <span class="badge">소리 포함</span></button></nav>
+
+  <div class="group" id="g-gif">
   <section><h2>단축키</h2>
     <div class="item"><div class="l"><div class="t">영역 선택 / 녹화 정지</div><div class="d">한 번 누르면 영역 선택, 녹화 중 다시 누르면 정지 · 선택 중 Esc 취소</div></div>
       <div class="r"><button id="hkbtn"></button><button class="btn-ghost" id="hkreset">기본값</button></div></div>
@@ -54,6 +61,10 @@
       <div class="r"><label class="switch"><input type="checkbox" id="pre"><span></span></label><span class="muted">최대</span><input type="number" id="presec" min="1" max="15" style="width:64px"><span class="muted">초</span></div></div>
     <div class="item"><div class="l"><div class="t">최대 녹화 시간</div><div class="d">정지를 잊었을 때 자동으로 멈춥니다</div></div>
       <div class="r"><input type="number" id="maxsec" min="3" max="600" style="width:80px"><span class="muted">초</span></div></div>
+    <div class="item"><div class="l"><div class="t">저장 알림</div><div class="d">“Saved as ….webp” 메시지와 자르기 버튼 표시</div></div>
+      <div class="r"><label class="switch"><input type="checkbox" id="toast"><span></span></label></div></div>
+    <div class="item"><div class="l"><div class="t">클립보드에 자동 복사</div><div class="d">저장과 함께 움짤을 클립보드에 복사해요. 아카라이브 글쓰기 등 웹 편집기에 Ctrl+V로 붙여넣으면 움직이는 이미지로 들어가요. 그림 파일만 받는 앱(디스코드·카톡 등)에는 붙지 않아요.</div></div>
+      <div class="r"><label class="switch"><input type="checkbox" id="clip"><span></span></label></div></div>
   </section>
 
   <section><h2>아카콘 모드 <span class="badge" style="vertical-align:2px">1:1</span></h2>
@@ -63,7 +74,7 @@
       <div class="r"><div class="seg" id="arcsize"><button data-v="100">100</button><button data-v="200">200</button></div></div></div>
   </section>
 
-  <section><h2>저장</h2>
+  <section><h2>저장 위치 · 파일 이름</h2>
     <div class="item stack"><div class="radios">
       <label class="radio" id="r-dl"><input type="radio" name="sm" value="downloads"><div><div class="t">Chrome 다운로드 폴더</div>
         <div class="d muted">다운로드 폴더 안의 하위 폴더에 저장 · 항상 동작</div>
@@ -72,15 +83,45 @@
         <div class="d muted">아무 폴더나 지정 · 권한 요청 시 “항상 허용”을 선택하세요 · 권한이 없으면 <a href="pending.html">임시 보관함</a>에 보관됩니다</div>
         <div class="sub"><button class="btn-ghost" id="pick">폴더 선택…</button><span id="fname" class="muted"></span><span id="fstat" class="status"></span><button class="btn-ghost" id="regrant" style="display:none">권한 다시 허용</button></div></div></label>
     </div></div>
-    <div class="item stack"><div><div class="t">파일 이름 템플릿</div><div class="d">확장자는 자동으로 붙습니다 · “/”로 하위 폴더 지정 가능</div></div>
+    <div class="item stack"><div><div class="t">파일 이름</div><div class="d">확장자(.webp/.mp4)는 자동으로 붙습니다 · “/”로 하위 폴더 지정 가능</div></div>
       <input type="text" id="tpl" spellcheck="false">
-      <div class="chips" id="chips"></div>
+      <div class="chips" data-for="tpl"></div>
       <div class="preview">미리보기: <b id="pv"></b></div></div>
-    <div class="item"><div class="l"><div class="t">저장 알림</div><div class="d">“Saved as ….webp” 메시지와 자르기 버튼 표시</div></div>
-      <div class="r"><label class="switch"><input type="checkbox" id="toast"><span></span></label></div></div>
-    <div class="item"><div class="l"><div class="t">클립보드에 자동 복사</div><div class="d">저장과 함께 움짤을 클립보드에 복사해요. 아카라이브 글쓰기 등 웹 편집기에 Ctrl+V로 붙여넣으면 움직이는 이미지로 들어가요. 그림 파일만 받는 앱(디스코드·카톡 등)에는 붙지 않아요.</div></div>
-      <div class="r"><label class="switch"><input type="checkbox" id="clip"><span></span></label></div></div>
   </section>
+  </div>
+
+  <div class="group" id="g-video">
+  <section><h2>단축키 · 가져오기</h2>
+    <div class="item"><div class="l"><div class="t">영상 캡처 단축키</div><div class="d">생방송: 방금 지나간 장면을 바로 저장 · VOD: 재생 위치까지 · Clip 창: 파란색으로 선택한 구간 저장 · 생방송은 SOOP 로그인 필요</div></div>
+      <div class="r"><button id="vhkbtn" class="hkb"></button><button class="btn-ghost" id="vhkreset">기본값</button></div></div>
+    <div class="item"><div class="l"><div class="t">가져올 길이</div><div class="d">단축키를 누른 시점에서 이만큼 앞부터 가져와 자르기 창을 엽니다</div></div>
+      <div class="r"><div class="seg" id="vsec"><button data-v="30">30초</button><button data-v="60">1분</button><button data-v="90">1분 30초</button><button data-v="120">2분</button></div></div></div>
+    <div class="item"><div class="l"><div class="t">Clip 창을 유저클립 탭으로 열기</div><div class="d">캐치(최대 1분) 대신 유저클립(최대 5분) 탭을 먼저 보여 줍니다 · <b>SoopCap 저장</b> 버튼으로 바로 저장</div></div>
+      <div class="r"><label class="switch"><input type="checkbox" id="vtab"><span></span></label></div></div>
+  </section>
+
+  <section><h2>화질 · 용량</h2>
+    <div class="item"><div class="l"><div class="t">화질</div><div class="d">원본: 변환 없이 바로 저장 (보통 1080p60, 1분에 약 60MB) · 720p30: 1분에 약 32MB, 저장할 때 몇 초 변환</div></div>
+      <div class="r"><div class="seg" id="vq"><button data-v="source">원본</button><button data-v="1080p30">1080p30</button><button data-v="720p30">720p30</button></div></div></div>
+    <div class="item"><div class="l"><div class="t">50MB 단위 자동 분할</div><div class="d">아카라이브는 영상 하나에 50MB 미만만 올라가요 · 넘으면 _1, _2 … 파일로 나눠 저장</div></div>
+      <div class="r"><label class="switch"><input type="checkbox" id="vsplit"><span></span></label></div></div>
+  </section>
+
+  <section><h2>저장 위치 · 파일 이름</h2>
+    <div class="item stack"><div class="radios">
+      <label class="radio" id="vr-dl"><input type="radio" name="vsm" value="downloads"><div><div class="t">Chrome 다운로드 폴더</div>
+        <div class="d muted">다운로드 폴더 안의 하위 폴더에 저장 · 항상 동작</div>
+        <div class="sub"><span class="muted">다운로드 /</span><input type="text" id="vsub" placeholder="(하위 폴더 없음)" style="width:200px"></div></div></label>
+      <label class="radio" id="vr-fd"><input type="radio" name="vsm" value="folder"><div><div class="t">직접 선택한 폴더 <span class="muted" style="font-weight:400">(움짤과 따로)</span></div>
+        <div class="d muted">권한 요청 시 “항상 허용”을 선택하세요 · 권한이 없으면 <a href="pending.html">임시 보관함</a>에 보관됩니다</div>
+        <div class="sub"><button class="btn-ghost" id="vpick">폴더 선택…</button><span id="vfname" class="muted"></span><span id="vfstat" class="status"></span><button class="btn-ghost" id="vregrant" style="display:none">권한 다시 허용</button></div></div></label>
+    </div></div>
+    <div class="item stack"><div><div class="t">파일 이름</div><div class="d">.mp4는 자동으로 붙고, 나눠 저장하면 끝에 _1, _2 …가 붙습니다 · “/”로 하위 폴더 지정 가능</div></div>
+      <input type="text" id="vtpl" spellcheck="false">
+      <div class="chips" data-for="vtpl"></div>
+      <div class="preview">미리보기: <b id="vpv"></b></div></div>
+  </section>
+  </div>
 </div><div id="saved">저장됨</div>
 <script src="common.js"></script><script src="idb.js"></script><script src="options.js"></script>
 </body></html>

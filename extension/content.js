@@ -153,8 +153,8 @@
   function largest(list) { return list.reduce((a, b) => (b.cr.vis.w * b.cr.vis.h > a.cr.vis.w * a.cr.vis.h ? b : a)); }
 
   // ---------------------------------------------------------------- hotkey
-  function matchHotkey(e) {
-    const h = settings.hotkey || SC.DEFAULTS.hotkey;
+  function matchHotkey(e, h) {
+    h = h || settings.hotkey || SC.DEFAULTS.hotkey;
     return e.code === h.code && !!e.ctrlKey === !!h.ctrl && !!e.altKey === !!h.alt && !!e.shiftKey === !!h.shift && !!e.metaKey === !!h.meta;
   }
   function isTyping(e) {
@@ -163,7 +163,15 @@
     return t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
   }
   window.addEventListener('keydown', e => {
-    if (retired || !matchHotkey(e)) return;
+    if (retired) return;
+    if (matchHotkey(e, settings.videoHotkey || SC.DEFAULTS.videoHotkey) && !e.repeat) {
+      if (window !== window.top) return;
+      e.preventDefault(); e.stopPropagation();
+      if (!alive()) { toast('확장 프로그램이 새로고침되었어요', '이 탭을 새로고침(F5)하면 다시 캡처할 수 있어요.', null, true); return; }
+      videoCapture();
+      return;
+    }
+    if (!matchHotkey(e)) return;
     if (!alive() && state === 'idle') {
       // orphaned and no replacement injected (e.g. old Chrome without scripting): tell the user once
       e.preventDefault(); e.stopPropagation();
@@ -762,5 +770,86 @@
       } catch (err) { toast('저장 실패', String(err && err.message || err), null, true); }
     };
     refresh(); show(0); loop();
+  }
+
+  // ---------------------------------------------------------------- 영상 캡처 (video)
+  // Live: SOOP keeps the last ~10 minutes for its Clip feature; the capture window fetches that replay directly.
+  // VOD: the window fetches the VOD's own pieces around the playhead. Clip editor: saves the range selected in blue.
+  const isClipEditor = () => /^stbbs\./.test(location.hostname) && /\/vodclip\//.test(location.pathname);
+  let lastVideoAt = 0;
+  function videoCapture() {
+    if (Date.now() - lastVideoAt < 1500) return; // double press
+    lastVideoAt = Date.now();
+    const p = location.pathname.split('/').filter(Boolean);
+    let job = null;
+    if (isClipEditor()) return clipSave();
+    if (/^play\./.test(location.hostname) && p[0]) {
+      job = { mode: 'live', bj: p[0], broadNo: /^\d+$/.test(p[1] || '') ? p[1] : '', seconds: settings.videoSeconds };
+    } else if (/^vod\./.test(location.hostname) && p[0] === 'player' && /^\d+$/.test(p[1] || '')) {
+      const list = candidates().filter(c => c.v.duration > 0 && isFinite(c.v.duration));
+      const main = list.length ? largest(list).v : null;
+      if (!main) { toast('재생 중인 VOD를 찾지 못했어요', '영상이 재생된 뒤 다시 눌러 주세요.', null, true); return; }
+      job = { mode: 'vod', titleNo: p[1], pos: main.currentTime, dur: main.duration, seconds: settings.videoSeconds };
+    } else {
+      toast('여기서는 영상 캡처를 할 수 없어요', 'SOOP 생방송, VOD(다시보기), Clip 창에서 사용할 수 있어요.', null, true);
+      return;
+    }
+    chrome.runtime.sendMessage({ type: 'soopcap:video-start', job }).catch(err => toast('영상 캡처 창을 열지 못했어요', String(err && err.message || err), null, true));
+  }
+
+  function clipSave() {
+    const track = document.querySelector('#clip-track');
+    const video = document.querySelector('#player_area video') || document.querySelector('video');
+    const durText = (document.querySelector('.time-duration') || {}).textContent || '';
+    const toSec = t => t.trim().split(':').reduce((a, x) => a * 60 + (+x || 0), 0);
+    const m3u8 = performance.getEntriesByType('resource').map(e => e.name).filter(u => /\.m3u8(\?|$)/.test(u)).pop();
+    if (!track || !video || !(video.duration > 0) || !m3u8) { toast('Clip 영상이 아직 준비되지 않았어요', '영상이 재생된 뒤 다시 눌러 주세요.', null, true); return; }
+    const a = +track.dataset.starttime, b = +track.dataset.endtime;
+    if (!(b > a)) { toast('저장할 구간을 찾지 못했어요', '아래 타임라인에서 파란 구간을 선택해 주세요.', null, true); return; }
+    // the editor shows the last N minutes of its playlist: editor time + (video length - editor length) = playlist time
+    const off = durText ? Math.max(0, video.duration - toSec(durText)) : 0;
+    const q = new URLSearchParams(location.search);
+    const job = { mode: 'clip', m3u8, from: a + off, to: b + off, editorDur: video.duration, bj: q.get('bj_id') || '', broadNo: q.get('broad_no') || '' };
+    chrome.runtime.sendMessage({ type: 'soopcap:video-start', job })
+      .then(() => toast(`${Math.round(b - a)}초 구간을 저장하는 중…`, '작은 창에서 진행 상황을 보여 드려요.', null, false, 3000))
+      .catch(err => toast('저장 창을 열지 못했어요', String(err && err.message || err), null, true));
+  }
+
+  // Clip popup: open on 유저클립 (up to 5 min) instead of 캐치, and add a SoopCap 저장 button at the bottom right.
+  if (isClipEditor() && window === window.top) {
+    let tabDone = false, tabTries = 0, tabWait = false;
+    const setup = async () => {
+      if (retired) return;
+      const s = await SC.getSettings();
+      const clipTab = document.querySelector('#topnav_make_clip_btn');
+      if (clipTab && clipTab.classList.contains('on')) tabDone = true; // once on 유저클립, leave the user's choice alone
+      // the editor ignores tab clicks until its player and timeline are set up: click then, and retry if it didn't take
+      if (!tabDone && !tabWait && s.clipAutoTab && clipTab && tabTries < 3 && document.querySelector('#clip-track')) {
+        const v = document.querySelector('#player_area video') || document.querySelector('video');
+        if (v && v.readyState >= 1) {
+          tabWait = true; tabTries++;
+          setTimeout(() => { if (!clipTab.classList.contains('on')) clipTab.click(); setTimeout(() => { tabWait = false; setup(); }, 800); }, 300);
+        }
+      }
+      if (!document.getElementById('soopcap-clip-save') && document.querySelector('#clip-track')) {
+        const btn = document.createElement('button');
+        btn.id = 'soopcap-clip-save'; btn.type = 'button';
+        btn.innerHTML = `<b>SoopCap 저장</b><span>${SC.hotkeyLabel(s.videoHotkey)}</span>`;
+        btn.title = '파란색으로 선택한 구간을 내 PC에 MP4로 저장 (소리 포함)';
+        btn.style.cssText = 'position:fixed;right:14px;bottom:72px;z-index:2147483646;height:40px;padding:0 16px;display:flex;align-items:center;gap:8px;border-radius:8px;border:1.5px solid #fff;background:#17191c;color:#fcfcfd;font:600 14px Pretendard,"Malgun Gothic",sans-serif;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35)';
+        btn.querySelector('span').style.cssText = 'padding:1px 6px;border-radius:4px;background:#3b3d45;font-size:11px';
+        btn.addEventListener('mouseenter', () => { btn.style.background = '#2f3137'; });
+        btn.addEventListener('mouseleave', () => { btn.style.background = '#17191c'; });
+        btn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); clipSave(); });
+        document.body.appendChild(btn);
+        // sit just above SOOP's blue 클립생성 bar instead of covering it
+        const place = () => { const bar = document.querySelector('.u_clip_submit'); const r = bar && bar.getBoundingClientRect(); if (r && r.height) btn.style.bottom = Math.round(window.innerHeight - r.top + 10) + 'px'; };
+        place(); window.addEventListener('resize', place); setTimeout(place, 1000);
+      }
+    };
+    const mo = new MutationObserver(() => setup());
+    const start = () => { setup(); mo.observe(document.body, { childList: true, subtree: true }); setTimeout(() => mo.disconnect(), 30000); };
+    if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+    document.addEventListener('soopcap:takeover', () => { const b = document.getElementById('soopcap-clip-save'); if (b) b.remove(); }, { once: true });
   }
 })();

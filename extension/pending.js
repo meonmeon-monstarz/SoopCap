@@ -3,8 +3,9 @@
   const urls = [];
   let settings = await SC.getSettings();
 
-  async function folderPermission(request) {
-    const h = await SCdb.idbGet('dirHandle').catch(() => null);
+  const modeOf = kind => kind === 'video' ? settings.videoSaveMode : settings.saveMode;
+  async function folderPermission(request, kind) {
+    const h = await SCdb.idbGet(kind === 'video' ? 'videoDirHandle' : 'dirHandle').catch(() => null);
     if (!h) return { h: null, state: 'none' };
     let state = await h.queryPermission({ mode: 'readwrite' });
     if (state !== 'granted' && request) state = await h.requestPermission({ mode: 'readwrite' });
@@ -22,9 +23,9 @@
   // Save one item to the configured destination (this page has a user gesture, so it can grant folder permission).
   async function save(item, toDownloads) {
     let r;
-    if (settings.saveMode === 'folder' && !toDownloads) r = await SCSave.writeToFolder(item.filename, item.blob);
+    if (modeOf(item.kind) === 'folder' && !toDownloads) r = await SCSave.writeToFolder(item.filename, item.blob, item.kind);
     else {
-      const { rel, where } = SCSave.downloadsRel(settings, item.filename);
+      const { rel, where } = SCSave.downloadsRel(settings, item.filename, item.kind);
       const u = URL.createObjectURL(item.blob);
       r = await SCSave.downloadUrl(u, rel);
       setTimeout(() => URL.revokeObjectURL(u), 10000);
@@ -54,7 +55,7 @@
       const bd = Object.assign(document.createElement('button'), { className: 'btn-ghost', textContent: '다운로드로' });
       const bx = Object.assign(document.createElement('button'), { className: 'btn-ghost', textContent: '삭제' });
       bs.onclick = async () => {
-        if (settings.saveMode === 'folder') { const p = await folderPermission(true); if (p.state !== 'granted') { alert(p.h ? '폴더 쓰기 권한이 허용되지 않았어요.' : '설정에서 저장 폴더를 먼저 선택하세요.'); return; } }
+        if (modeOf(it.kind) === 'folder') { const p = await folderPermission(true, it.kind); if (p.state !== 'granted') { alert(p.h ? '폴더 쓰기 권한이 허용되지 않았어요.' : '설정에서 저장 폴더를 먼저 선택하세요.'); return; } }
         done(await save(it, false));
       };
       bd.onclick = async () => done(await save(it, true));
@@ -68,11 +69,12 @@
   async function refresh() { await status(); await render(); chrome.runtime.sendMessage({ type: 'soopcap:badge' }).catch(() => {}); }
 
   $('saveAll').onclick = async () => {
-    if (settings.saveMode === 'folder') {
-      const p = await folderPermission(true);
+    const items = await SCdb.pendingList();
+    for (const kind of new Set(items.map(i => i.kind === 'video' ? 'video' : 'image'))) {
+      if (modeOf(kind) !== 'folder') continue;
+      const p = await folderPermission(true, kind);
       if (p.state !== 'granted') { alert(p.h ? '폴더 쓰기 권한이 허용되지 않았어요.' : '설정에서 저장 폴더를 먼저 선택하세요.'); return refresh(); }
     }
-    const items = await SCdb.pendingList();
     let fail = 0;
     for (const it of items) if (!(await save(it, false)).ok) fail++;
     if (fail) alert(`${fail}개를 저장하지 못했어요.`);

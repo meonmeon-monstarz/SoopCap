@@ -4,6 +4,8 @@ Pushing a tag like `v1.0.1` makes GitHub build the zip, upload it to the Chrome 
 
 Use a new version number every time. The store refuses a number it has already received.
 
+**Before you start, run the checklist in [TESTING.md](TESTING.md).**
+
 ## 1. Change the version number
 
 Open `extension/manifest.json` and change the `version` line, then save (`Ctrl+S`):

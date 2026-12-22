@@ -16,6 +16,21 @@
     template: '{nick}_{YYYY}{MM}{DD}_{hh}{mm}{ss}',
     toast: true,
     clipboard: false,        // copy each capture to the clipboard (as HTML <img>, so editors keep the animation)
+    // 영상 캡처 (video): grabs SOOP's own replay/VOD pieces, with audio
+    videoHotkey: { code: 'Backquote', key: '`', ctrl: true, alt: false, shift: false, meta: false },
+    videoSeconds: 60,        // Mode A: how far back from now (live) / the playhead (VOD)
+    videoQuality: 'source',  // 'source' (no re-encode: fastest) | '1080p30' | '720p30'
+    videoSplit: true,        // split into parts under videoSplitMB (Arca.live: one video < 50MB)
+    videoSplitMB: 50,
+    videoSaveMode: 'downloads', // 'downloads' | 'folder' (own folder, separate from images)
+    videoSubfolder: 'SoopCap/영상',
+    videoTemplate: '{nick}_{YYYY}{MM}{DD}_{hh}{mm}{ss}',
+    clipAutoTab: true,       // open the Clip popup on the 유저클립 tab instead of 캐치
+  };
+  const VIDEO_QUALITY = {
+    '720p30': { maxH: 720, fps: 30, bitrate: 4_000_000, label: '720p 30fps' },
+    '1080p30': { maxH: 1080, fps: 30, bitrate: 7_000_000, label: '1080p 30fps' },
+    source: { maxH: 0, fps: 0, bitrate: 0, label: '원본 (변환 없음)' },
   };
 
   const LEGACY_DEFAULT_TEMPLATE = '{streamer}_{YYYY}{MM}{DD}_{hh}{mm}{ss}';
@@ -86,5 +101,5 @@
     return segs.length ? segs.join('/') : 'soopcap';
   }
 
-  root.SC = { DEFAULTS, getSettings, setSettings, hotkeyLabel, renderTemplate, sanitize };
+  root.SC = { DEFAULTS, VIDEO_QUALITY, getSettings, setSettings, hotkeyLabel, renderTemplate, sanitize };
 })(typeof self !== 'undefined' ? self : this);

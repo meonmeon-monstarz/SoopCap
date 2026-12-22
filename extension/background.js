@@ -68,16 +68,84 @@ const handlers = {
   'soopcap:meta': (m, sender) => resolveMeta(sender.tab && sender.tab.url, m.hint || {}),
   'soopcap:open-pending': () => { chrome.tabs.create({ url: chrome.runtime.getURL('pending.html') }); return { ok: true }; },
   'soopcap:badge': () => updateBadge().then(() => ({ ok: true })),
+
+  // 영상 캡처: the content script asks for the capture window; the window does the work.
+  'soopcap:video-start': async (m, sender) => {
+    const job = { ...m.job, tabUrl: sender.tab && sender.tab.url, tabId: sender.tab && sender.tab.id, at: Date.now() };
+    const win = sender.tab ? await chrome.windows.get(sender.tab.windowId).catch(() => null) : null;
+    const W = job.mode === 'clip' ? 460 : 1000, H = job.mode === 'clip' ? 300 : 820;
+    const pos = win ? { left: Math.max(0, Math.round(win.left + (win.width - W) / 2)), top: Math.max(0, Math.round(win.top + (win.height - H) / 2)) } : {};
+    await chrome.windows.create({ url: chrome.runtime.getURL('video.html') + '#' + encodeURIComponent(JSON.stringify(job)), type: 'popup', width: W, height: H, focused: true, ...pos });
+    return { ok: true };
+  },
+  'soopcap:video-meta': (m) => resolveMeta(m.url, m.hint || {}),
+  'soopcap:clip-info': (m) => clipInfo(m),
+  // the video window stored the file(s) in the 임시 보관함 store; save them like any capture
+  'soopcap:save-stored': async (m) => {
+    const item = await SCdb.pendingGet(m.id);
+    if (!item) throw new Error('보관된 파일을 찾지 못했어요');
+    const res = await trySave(item);
+    if (res.ok) await SCdb.pendingDel(item.id);
+    else res.pending = true;
+    updateBadge();
+    return res;
+  },
 };
+
+// ------------------------------------------------------------------ 영상 캡처: SOOP's 10-minute Clip replay
+// The Clip editor gets its playlist from get_clip_video_info.php, which only answers requests whose Referer is the
+// editor page. Extensions can't set Referer on fetch(), so a session rule sets it - only on this one API, and only
+// for SoopCap's own background requests (tabId -1); SOOP's pages are untouched.
+const CLIP_RULE_ID = 7101;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function liveBroadNo(bj, root) {
+  const u = `https://api-live.${root}/api/v1/live/player-view?streamerId=${encodeURIComponent(bj)}&broadNo=&type=live&pwd=&playerType=html5&streamType=common&quality=HD&mode=landing&fromApi=0&isRevive=false`;
+  const j = await fetch(u, { credentials: 'include' }).then(r => r.json()).catch(() => null);
+  const d = j && j.data;
+  if (!d || !d.isBroadcasting || !d.broadNo) throw new Error('지금 방송 중이 아니에요');
+  return String(d.broadNo);
+}
+async function clipInfo({ bj, broadNo, root }) {
+  root = root || 'sooplive.com';
+  if (!bj) throw new Error('스트리머를 알 수 없어요');
+  if (!broadNo) broadNo = await liveBroadNo(bj, root);
+  const page = `https://stbbs.${root}/vodclip/index.php/?bj_id=${encodeURIComponent(bj)}&broad_no=${broadNo}&type=catch&system=html5&second=0&midroll=0`;
+  const api = `https://stbbs.${root}/api/video/get_clip_video_info.php`;
+  const ref = (id, url, value) => ({
+    id, priority: 1,
+    action: { type: 'modifyHeaders', requestHeaders: [{ header: 'Referer', operation: 'set', value }] },
+    condition: { urlFilter: '|' + url, tabIds: [chrome.tabs.TAB_ID_NONE], resourceTypes: ['xmlhttprequest', 'other'] },
+  });
+  await chrome.declarativeNetRequest.updateSessionRules({
+    removeRuleIds: [CLIP_RULE_ID, CLIP_RULE_ID + 1],
+    addRules: [ref(CLIP_RULE_ID, api, page), ref(CLIP_RULE_ID + 1, `https://stbbs.${root}/vodclip/`, `https://play.${root}/${bj}/${broadNo}`)],
+  });
+  // The editor page says up front when the streamer turned clips off (the API would still hand out a dead playlist).
+  const html = await fetch(page, { credentials: 'include' }).then(r => r.text()).catch(() => '');
+  const blocked = (html.match(/u_clip_message">([\s\S]*?)<\/p>/) || [])[1];
+  if (blocked) throw new Error(blocked.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+  let last = '';
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const body = new URLSearchParams({ broad_no: broadNo, bj_id: bj, nCheck: 'CHK', szMediaFile: '', idx: '-1', nTotalDuration: '0', file_order: '-1' });
+    const j = await fetch(api, { method: 'POST', credentials: 'include', body }).then(r => r.json()).catch(e => ({ result: 0, msg: String(e && e.message || e) }));
+    if (j && String(j.result) === '1' && j.url) return { ok: true, url: j.url, bj, broadNo, total: +j.nTotalDuration || 0 };
+    last = (j && j.msg) || '응답 없음';
+    if (/로그인/.test(last)) throw new Error('SOOP에 로그인해야 영상 캡처를 쓸 수 있어요');
+    if (!/잠시 후/.test(last)) break;
+    await sleep(1500 * (attempt + 1)); // SOOP rate-limits repeated calls
+  }
+  throw new Error('Clip 영상을 불러오지 못했어요: ' + last);
+}
 
 // ------------------------------------------------------------------ saving
 async function trySave(item, forceDownloads) {
   const s = await SC.getSettings();
-  if (s.saveMode === 'folder' && !forceDownloads) {
-    const r = await SCSave.writeToFolder(item.filename, item.blob);
+  const mode = item.kind === 'video' ? s.videoSaveMode : s.saveMode;
+  if (mode === 'folder' && !forceDownloads) {
+    const r = await SCSave.writeToFolder(item.filename, item.blob, item.kind);
     return r;
   }
-  const { rel, where } = SCSave.downloadsRel(s, item.filename);
+  const { rel, where } = SCSave.downloadsRel(s, item.filename, item.kind);
   await ensureOffscreen();
   const u = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'url', id: item.id });
   if (!u || !u.ok) return { ok: false, reason: 'error', error: '임시 URL 생성 실패' };
