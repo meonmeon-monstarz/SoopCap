@@ -55,7 +55,7 @@ Click the run, then the **release** job on the left, to see which step failed.
 | Check tag matches manifest version | The tag and `manifest.json` disagree | Delete the tag (below), fix one of them, then tag again |
 | Upload and submit to Chrome Web Store: "invalid_grant" or 401/403 | Store credentials | Check the `CWS_SA_KEY` secret and that the service account is still listed in Dashboard → Account |
 | Upload and submit to Chrome Web Store: version already exists | That version number was used before | Bump the version again |
-| Upload and submit to Chrome Web Store: rejected, or a permission error | A newly added permission needs a justification | Fill it in the Developer Dashboard, then delete the tag and tag again |
+| Upload and submit to Chrome Web Store: 400 "does not meet the requirements" (INVALID_ITEM_METADATA) | The new version was **uploaded**, but the dashboard is missing something, usually the reason for a newly added permission | Open the Developer Dashboard → **Privacy** tab, fill in what it asks for, save, then click **Submit for review**. No need to re-tag. Then create the GitHub Release by hand: `gh release create vX.Y.Z dist/soopcap-X.Y.Z.zip dist/soopcap-X.Y.Z.zip.sha256 --generate-notes` (build the zip with `scripts\package.ps1`) |
 
 **To delete a tag** so you can reuse it after a fix:
 ```
