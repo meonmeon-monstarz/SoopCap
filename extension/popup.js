@@ -4,6 +4,7 @@
   const render = () => {
     $('hk').textContent = SC.hotkeyLabel(s.hotkey);
     $('vhk').textContent = SC.hotkeyLabel(s.videoHotkey);
+    $('vdesc').textContent = s.clipHotkey ? `Clip 창 열기: ${SC.hotkeyLabel(s.clipHotkey)}` : '생방송 · VOD · Clip 창에서';
     $('arc').checked = s.arcacon;
     $('clip').checked = s.clipboard;
     $('arcdesc').textContent = `1:1 고정 · ${s.arcaconSize}×${s.arcaconSize} WebP`;

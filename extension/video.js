@@ -84,6 +84,7 @@
 
   // ---------------------------------------------------------------- trim UI (live / VOD)
   const v = $('v');
+  let scrubbing = false;
   function layout() {
     const D = media.duration;
     $('sel').style.left = (sel[0] / D * 100) + '%';
@@ -105,31 +106,39 @@
   function tick() {
     if (!media) return;
     $('ph').style.left = (v.currentTime / media.duration * 100) + '%';
-    if (!v.paused && v.currentTime >= sel[1]) v.currentTime = sel[0];
+    if (!v.paused && !scrubbing && v.currentTime >= sel[1]) v.currentTime = sel[0];
     $('play').textContent = v.paused ? '▶' : '❚❚';
     requestAnimationFrame(tick);
   }
   function bindTimeline() {
     const tl = $('tl');
     const toT = x => { const r = tl.getBoundingClientRect(); return Math.max(0, Math.min(1, (x - r.left) / r.width)) * media.duration; };
+    // edge handles: start/end · Shift+drag inside the range: move it · anything else (white playhead, track): scrub
     let drag = null;
     tl.addEventListener('pointerdown', e => {
       const t = toT(e.clientX);
       if (e.target === $('hl')) drag = { k: 'l' };
       else if (e.target === $('hr')) drag = { k: 'r' };
-      else if (e.target === $('sel')) drag = { k: 'm', t0: t, s0: sel.slice() };
-      else { v.currentTime = t; return; }
+      else if (e.target === $('sel') && e.shiftKey) drag = { k: 'm', t0: t, s0: sel.slice() };
+      else { drag = { k: 's', resume: !v.paused }; v.pause(); v.currentTime = t; scrubbing = true; }
       tl.setPointerCapture(e.pointerId);
+      e.preventDefault();
     });
     tl.addEventListener('pointermove', e => {
       if (!drag) return;
       const t = toT(e.clientX), D = media.duration, MIN = 0.5;
+      if (drag.k === 's') { v.currentTime = t; return; }
       if (drag.k === 'l') { sel[0] = Math.min(t, sel[1] - MIN); v.currentTime = sel[0]; }
       else if (drag.k === 'r') { sel[1] = Math.max(t, sel[0] + MIN); v.currentTime = Math.max(sel[0], sel[1] - 1.5); }
       else { const d = Math.max(-drag.s0[0], Math.min(D - drag.s0[1], t - drag.t0)); sel = [drag.s0[0] + d, drag.s0[1] + d]; }
       layout();
     });
-    tl.addEventListener('pointerup', () => { drag = null; });
+    const end = () => {
+      if (drag && drag.k === 's') { scrubbing = false; if (drag.resume) v.play().catch(() => {}); }
+      drag = null;
+    };
+    tl.addEventListener('pointerup', end);
+    tl.addEventListener('pointercancel', end);
     $('play').onclick = () => { if (v.paused) { if (v.currentTime < sel[0] || v.currentTime >= sel[1]) v.currentTime = sel[0]; v.play(); } else v.pause(); };
     document.querySelectorAll('#q button').forEach(b => b.onclick = () => { quality = b.dataset.v; layout(); });
     $('split').onchange = e => { split = e.target.checked; layout(); };

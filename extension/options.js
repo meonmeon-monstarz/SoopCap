@@ -49,6 +49,7 @@
   function render() {
     if (recording !== 'hotkey') $('hkbtn').textContent = SC.hotkeyLabel(s.hotkey);
     if (recording !== 'videoHotkey') $('vhkbtn').textContent = SC.hotkeyLabel(s.videoHotkey);
+    if (recording !== 'clipHotkey') $('chkbtn').textContent = s.clipHotkey ? SC.hotkeyLabel(s.clipHotkey) : '사용 안 함';
     document.querySelectorAll('#vsec button').forEach(b => b.classList.toggle('on', +b.dataset.v === s.videoSeconds));
     document.querySelectorAll('#vq button').forEach(b => b.classList.toggle('on', b.dataset.v === s.videoQuality));
     $('vsplit').checked = s.videoSplit; $('vtab').checked = s.clipAutoTab;
@@ -78,7 +79,8 @@
   }
 
   // hotkey recorders (image capture + video capture)
-  const BTN = { hotkey: 'hkbtn', videoHotkey: 'vhkbtn' };
+  const BTN = { hotkey: 'hkbtn', videoHotkey: 'vhkbtn', clipHotkey: 'chkbtn' };
+  const NAMES = { hotkey: '움짤 캡처', videoHotkey: '영상 캡처', clipHotkey: 'Clip 창 열기' };
   const sameKey = (a, b) => a && b && a.code === b.code && !!a.ctrl === !!b.ctrl && !!a.alt === !!b.alt && !!a.shift === !!b.shift && !!a.meta === !!b.meta;
   Object.entries(BTN).forEach(([key, id]) => {
     $(id).onclick = () => { recording = key; $(id).classList.add('rec'); $(id).textContent = '키를 누르세요…'; };
@@ -90,11 +92,14 @@
     const key = recording; recording = false; $(BTN[key]).classList.remove('rec');
     if (e.key === 'Escape') { render(); return; }
     const hk = { code: e.code, key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey };
-    if (sameKey(hk, key === 'hotkey' ? s.videoHotkey : s.hotkey)) { alert('움짤 캡처와 영상 캡처에 같은 키를 쓸 수 없어요.'); render(); return; }
+    const clash = Object.keys(BTN).find(k => k !== key && sameKey(hk, s[k]));
+    if (clash) { alert(`${NAMES[clash]} 단축키와 같은 키예요. 다른 키를 골라 주세요.`); render(); return; }
     set({ [key]: hk });
   }, true);
   $('hkreset').onclick = () => set({ hotkey: SC.DEFAULTS.hotkey });
   $('vhkreset').onclick = () => set({ videoHotkey: SC.DEFAULTS.videoHotkey });
+  $('chkreset').onclick = () => set({ clipHotkey: SC.DEFAULTS.clipHotkey });
+  $('chkoff').onclick = () => set({ clipHotkey: null });
   seg('vsec', 'videoSeconds', Number); seg('vq', 'videoQuality');
   $('vsplit').onchange = e => set({ videoSplit: e.target.checked });
   $('vtab').onchange = e => set({ clipAutoTab: e.target.checked });

@@ -18,11 +18,13 @@
   #busy.err .t { color: var(--danger); }
   #busy .sub { color: var(--text2); font-size: 13px; max-width: 80%; text-align: center; white-space: pre-line; }
   #tl { position: relative; height: 44px; background: var(--surface2); border-radius: 8px; cursor: pointer; }
-  #tl .sel { position: absolute; top: 0; bottom: 0; background: rgba(1,130,255,.22); border: 2px solid var(--accent); border-radius: 8px; cursor: grab; }
-  #tl .h { position: absolute; top: -2px; bottom: -2px; width: 14px; background: var(--accent); cursor: ew-resize; border-radius: 6px; }
+  #tl .sel { position: absolute; top: 0; bottom: 0; background: rgba(1,130,255,.22); border: 2px solid var(--accent); border-radius: 8px; cursor: pointer; }
+  #tl .h { position: absolute; z-index: 2; top: -2px; bottom: -2px; width: 14px; background: var(--accent); cursor: ew-resize; border-radius: 6px; }
   #tl .h::after { content: ''; position: absolute; left: 5px; top: 14px; bottom: 14px; width: 4px; border-left: 1.5px solid #fff; border-right: 1.5px solid #fff; }
   #tl .h.l { left: -8px; } #tl .h.r { right: -8px; }
-  #tl .ph { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #fff; pointer-events: none; box-shadow: 0 0 4px #000; }
+  #tl .ph { position: absolute; top: -6px; bottom: -4px; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 4px #000; cursor: ew-resize; }
+  #tl .ph::before { content: ''; position: absolute; left: -5px; top: -2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 0 4px rgba(0,0,0,.6); }
+  #tl .ph::after { content: ''; position: absolute; left: -8px; right: -8px; top: 0; bottom: 0; } /* wider grab area */
   .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .row .sp { flex: 1; }
   #range { font-variant-numeric: tabular-nums; color: var(--text-strong); font-weight: 600; }
@@ -50,7 +52,7 @@
     <label class="lbl" title="아카라이브는 영상 하나에 50MB 미만만 올라가요">50MB 분할</label><label class="switch"><input type="checkbox" id="split"><span></span></label>
     <button class="btn-primary" id="save">저장 <span class="kbd" style="background:rgba(255,255,255,.2)">Enter</span></button>
   </div>
-  <div class="hint">Space 재생 · I / O 시작점·끝점을 현재 위치로 · ← → 1초 이동 · Enter 저장 · Esc 닫기</div>
+  <div class="hint">흰 막대를 끌어 이동 · Space 재생 · I / O 시작점·끝점을 현재 위치로 · Shift+드래그 구간 옮기기 · ← → 1초 이동 · Enter 저장 · Esc 닫기</div>
 </main>
 <script src="common.js"></script><script src="idb.js"></script>
 <script src="vendor/mp4-muxer.js"></script><script src="vcap.js"></script><script src="video.js"></script>

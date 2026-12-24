@@ -18,6 +18,7 @@
     clipboard: false,        // copy each capture to the clipboard (as HTML <img>, so editors keep the animation)
     // 영상 캡처 (video): grabs SOOP's own replay/VOD pieces, with audio
     videoHotkey: { code: 'Backquote', key: '`', ctrl: true, alt: false, shift: false, meta: false },
+    clipHotkey: { code: 'Backquote', key: '`', ctrl: false, alt: false, shift: false, meta: false }, // opens SOOP's Clip window on live pages (null = off)
     videoSeconds: 60,        // Mode A: how far back from now (live) / the playhead (VOD)
     videoQuality: 'source',  // 'source' (no re-encode: fastest) | '1080p30' | '720p30'
     videoSplit: true,        // split into parts under videoSplitMB (Arca.live: one video < 50MB)

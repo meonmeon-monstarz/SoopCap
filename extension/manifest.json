@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "SoopCap",
   "short_name": "SoopCap",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "SOOP 라이브·다시보기·클립에서 지정한 영역을 플레이어 UI 없이 움짤(WebP/MP4)로 저장합니다. SOOP와 무관한 비공식 도구입니다.",
   "minimum_chrome_version": "116",
   "permissions": [

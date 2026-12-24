@@ -164,6 +164,14 @@
   }
   window.addEventListener('keydown', e => {
     if (retired) return;
+    const ch = settings.clipHotkey === undefined ? SC.DEFAULTS.clipHotkey : settings.clipHotkey;
+    if (ch && matchHotkey(e, ch) && !e.repeat && window === window.top && /^play\./.test(location.hostname)) {
+      // a bare key like ` must never fire while typing in chat (or any input / editable field), or mid-IME composition
+      if (e.isComposing || ((!ch.ctrl && !ch.alt && !ch.meta) && isTyping(e))) return;
+      e.preventDefault(); e.stopPropagation();
+      openClipWindow();
+      return;
+    }
     if (matchHotkey(e, settings.videoHotkey || SC.DEFAULTS.videoHotkey) && !e.repeat) {
       if (window !== window.top) return;
       e.preventDefault(); e.stopPropagation();
@@ -795,6 +803,33 @@
       return;
     }
     chrome.runtime.sendMessage({ type: 'soopcap:video-start', job }).catch(err => toast('영상 캡처 창을 열지 못했어요', String(err && err.message || err), null, true));
+  }
+
+  // Open SOOP's own Clip window, the way its "캐치 & 유저클립" button does (same URL, window name and size).
+  // Runs inside the key press, so Chrome allows the popup; the editor sees this live page as its referrer.
+  let broadNoCache = '';
+  const liveBroadNo = (bj) => fetch(`https://api-live.${location.hostname.split('.').slice(1).join('.')}/api/v1/live/player-view?streamerId=${encodeURIComponent(bj)}&broadNo=&type=live&pwd=&playerType=html5&streamType=common&quality=HD&mode=landing&fromApi=0&isRevive=false`, { credentials: 'include' })
+    .then(r => r.json()).then(j => (j && j.data && j.data.isBroadcasting && j.data.broadNo) ? String(j.data.broadNo) : '').catch(() => '');
+  if (/^play\./.test(location.hostname) && window === window.top) {
+    const p0 = location.pathname.split('/').filter(Boolean);
+    if (p0[0] && !/^\d+$/.test(p0[1] || '')) liveBroadNo(p0[0]).then(n => { broadNoCache = n; }); // URL without the broadcast number
+  }
+  function openClipWindow() {
+    const p = location.pathname.split('/').filter(Boolean);
+    const bj = p[0];
+    if (!bj) return;
+    const root = location.hostname.split('.').slice(1).join('.');
+    const url = no => `https://stbbs.${root}/vodclip/index.php/?bj_id=${encodeURIComponent(bj)}&broad_no=${no}&type=catch&system=html5&second=0&midroll=0`;
+    const features = 'width=840,height=795,top=50,left=500, toolbar=no,location=no,directories=no,status=no,menubar=no,scrollbars=no,resizable=no';
+    const no = /^\d+$/.test(p[1] || '') ? p[1] : broadNoCache;
+    if (no) { window.open(url(no), 'userClip', features); return; }
+    // number not known yet: open the window now (while the key press still allows popups), point it once we know
+    const w = window.open('about:blank', 'userClip', features);
+    liveBroadNo(bj).then(n => {
+      if (!n) { if (w) w.close(); toast('지금 방송 중이 아니에요', 'Clip 창은 생방송에서만 열 수 있어요.', null, true); return; }
+      broadNoCache = n;
+      if (w) w.location.href = url(n);
+    });
   }
 
   function clipSave() {

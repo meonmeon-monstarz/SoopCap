@@ -44,6 +44,7 @@ Mark each box. If anything fails, fix it before tagging: once a version is submi
 **Live (Mode A)**
 - [ ] Press `Ctrl + ~` right after a memorable moment. The window opens at once and the trim panel is ready within a few seconds.
 - [ ] **The moment is in the clip.** Note how many seconds behind real time the end of the clip is. If it's more than about 10s, mention it in the release notes.
+- [ ] Dragging the white playhead (or anywhere on the timeline) scrubs the preview; the edge handles change start/end; Shift+drag moves the range.
 - [ ] Space / `I` / `O` / `Enter` work. The saved MP4 has **sound** (also when the SOOP player was muted) and the right length.
 - [ ] Default (원본) saves without a "변환 중" step, at the stream's own resolution. 1080p30 and 720p30 also save.
 
@@ -52,6 +53,9 @@ Mark each box. If anything fails, fix it before tagging: once a version is submi
 - [ ] Pressing it during the pre-roll ad gives a clear message instead of capturing the ad.
 
 **Clip popup (Mode B)**
+- [ ] On a live stream, `` ` `` opens SOOP's Clip window (same size and position as SOOP's own 캐치 & 유저클립 button). Also on a live URL without the broadcast number (`play.sooplive.com/<id>`).
+- [ ] Typing `` ` `` in the chat box (and in the search box) types the character and does **not** open the Clip window.
+- [ ] Turning the Clip-window hotkey off in settings (끄기) stops it.
 - [ ] Opening the Clip popup lands on **유저클립**. Turning the setting off keeps 캐치.
 - [ ] Switching back to 캐치 by hand stays on 캐치.
 - [ ] The **SoopCap 저장** button sits above the blue 클립생성 bar and doesn't cover it. Also check with a small and a large window.

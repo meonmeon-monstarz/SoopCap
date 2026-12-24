@@ -17,6 +17,7 @@ A Chrome extension that captures animated images (WebP/MP4) from SOOP live strea
 | Cancel | `Esc` during selection, or **Cancel** while recording |
 | Trim | **Trim** button on the save notification, or **Trim last capture** in the popup |
 | Video capture (with sound) | `Ctrl + ~` (configurable). **Live**: opens a trim window with the last 1 minute (30s–2min in settings), taken from SOOP's own 10-minute Clip replay, so nothing is recorded in the background. **VOD**: the minute before the playhead. **Clip window**: opens on the 유저클립 tab; **SoopCap 저장** (bottom right) saves the blue range. Live needs a SOOP login; broadcasts with clips disabled can't be captured |
+| Open the Clip window | `` ` `` (configurable, can be turned off) on a live stream opens SOOP's Clip (캐치 · 유저클립) window, the same as its own button. Ignored while typing in chat or any text field |
 | Video output | MP4. Default **원본** (original stream quality, no re-encoding, so saving is instant); 1080p30 or 720p30 in settings for smaller files. Auto-split into parts under 50MB for Arca.live (`_1`, `_2`, …). Videos have their own save folder and file name format |
 | Copy to clipboard | Turn on **클립보드에 자동 복사** in the popup or settings, or press **복사** on the save notification. Paste with `Ctrl+V` into a web editor such as an Arca.live post; the animation is kept. Chrome can't copy animated images as image files, so apps that only take image files (Discord, KakaoTalk) won't paste it |
 
