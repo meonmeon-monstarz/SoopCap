@@ -22,6 +22,7 @@
   #tl .h { position: absolute; z-index: 2; top: -2px; bottom: -2px; width: 14px; background: var(--accent); cursor: ew-resize; border-radius: 6px; }
   #tl .h::after { content: ''; position: absolute; left: 5px; top: 14px; bottom: 14px; width: 4px; border-left: 1.5px solid #fff; border-right: 1.5px solid #fff; }
   #tl .h.l { left: -8px; } #tl .h.r { right: -8px; }
+  #tl .fseg { position: absolute; bottom: 3px; height: 5px; background: #2fd18a; border-radius: 3px; pointer-events: none; z-index: 1; }
   #tl .ph { position: absolute; top: -6px; bottom: -4px; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 4px #000; cursor: ew-resize; }
   #tl .ph::before { content: ''; position: absolute; left: -5px; top: -2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 0 4px rgba(0,0,0,.6); }
   #tl .ph::after { content: ''; position: absolute; left: -8px; right: -8px; top: 0; bottom: 0; } /* wider grab area */
@@ -35,14 +36,32 @@
   .hint { color: var(--text3); font-size: 12px; }
   body.clip #tlwrap, body.clip #ctrl, body.clip .hint { display: none; }
   body.clip #stage { background: var(--bg2); }
+  /* capture area: whole frame by default; drag on the video to pick a region */
+  #area { position: absolute; display: none; cursor: crosshair; }
+  #area.on { display: block; }
+  #box { position: absolute; display: none; border: 2px solid var(--accent);  cursor: move; box-sizing: border-box; }
+  #box.on { display: block; }
+  #area .shade { position: absolute; background: rgba(0,0,0,.55); pointer-events: none; display: none; }
+  #area.crop .shade { display: block; }
+  #box .dim { position: absolute; left: -2px; top: -24px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 5px; white-space: nowrap; cursor: move; }
+  #box .rs { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; background: #fff; border: 2px solid var(--accent); border-radius: 3px; cursor: nwse-resize; }
+  #box .opts { position: absolute; left: -2px; top: calc(100% + 6px); display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  #box .mem { display: flex; align-items: center; gap: 5px; background: rgba(0,0,0,.72); color: #fff; font-size: 12px; padding: 3px 9px 3px 6px; border-radius: 6px; white-space: nowrap; cursor: pointer; }
+  #box .mem input { margin: 0; accent-color: var(--accent); cursor: pointer; }
+  #box.low .opts { top: auto; bottom: 6px; left: 6px; }
+  #areahint { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: rgba(0,0,0,.65); color: #fff; font-size: 12.5px; padding: 5px 12px; border-radius: 999px; pointer-events: none; white-space: nowrap; transition: opacity .3s; }
+  #areahint b { color: var(--accent-text); font-weight: 600; }
+  body.clip #area, body.clip #areahint { display: none; }
 </style></head>
 <body>
 <header><img src="icons/48.png" alt=""><h1>영상 캡처</h1><span class="src" id="src"></span><button class="btn-ghost" id="close">닫기</button></header>
 <main>
   <div id="stage"><video id="v" playsinline></video>
+    <div id="area"><div class="shade"></div><div class="shade"></div><div class="shade"></div><div class="shade"></div><div id="box"><span class="dim" id="dim" title="끌어서 옮기기"></span><div class="rs" id="rs" title="끌어서 크기 조절"></div><div class="opts" id="opts"><label class="mem" id="mem"><input type="checkbox" id="memchk">영역 기억하기</label><label class="mem" id="facel"><input type="checkbox" id="facechk">얼굴 따라가기 <span style="opacity:.6">테스트</span></label></div></div></div>
+    <div id="areahint" style="opacity:0"></div>
     <div id="busy"><div class="t" id="bt">영상 정보를 확인하는 중…</div><div class="bar"><i id="bp"></i></div><div class="sub" id="bs"></div></div>
   </div>
-  <div id="tlwrap"><div id="tl"><div class="sel" id="sel"><div class="h l" id="hl"></div><div class="h r" id="hr"></div></div><div class="ph" id="ph"></div></div></div>
+  <div id="tlwrap"><div id="tl"><div class="sel" id="sel"><div class="h l" id="hl"></div><div class="h r" id="hr"></div></div><div class="ph" id="ph"></div><div id="fsegs"></div></div></div>
   <div class="row" id="ctrl">
     <button class="btn-ghost" id="play" title="재생/정지 (Space)">▶</button>
     <span id="range">-</span><span id="est"></span>
@@ -52,8 +71,8 @@
     <label class="lbl" title="아카라이브는 영상 하나에 50MB 미만만 올라가요">50MB 분할</label><label class="switch"><input type="checkbox" id="split"><span></span></label>
     <button class="btn-primary" id="save">저장 <span class="kbd" style="background:rgba(255,255,255,.2)">Enter</span></button>
   </div>
-  <div class="hint">흰 막대를 끌어 이동 · Space 재생 · I / O 시작점·끝점을 현재 위치로 · Shift+드래그 구간 옮기기 · ← → 1초 이동 · Enter 저장 · Esc 닫기</div>
+  <div class="hint">화면 드래그: 캡처 영역 (Shift 정사각형) · 영역 밖 클릭: 전체 화면 · 흰 막대 끌어 이동 · Space 재생 · I / O 시작·끝점 · Shift+드래그 구간 옮기기 · ← → 1초 · Enter 저장 · Esc 닫기</div>
 </main>
 <script src="common.js"></script><script src="idb.js"></script>
-<script src="vendor/mp4-muxer.js"></script><script src="vcap.js"></script><script src="video.js"></script>
+<script src="vendor/mp4-muxer.js"></script><script src="vcap.js"></script><script src="track.js"></script><script src="face.js"></script><script src="video.js"></script>
 </body></html>

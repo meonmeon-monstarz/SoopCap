@@ -62,6 +62,7 @@ const handlers = {
     const res = await trySave(item);
     if (res.ok) await SCdb.pendingDel(item.id);
     else res.pending = true;
+    res.del = delInfo(item, res);
     updateBadge();
     return res;
   },
@@ -79,6 +80,8 @@ const handlers = {
     return { ok: true };
   },
   'soopcap:video-meta': (m) => resolveMeta(m.url, m.hint || {}),
+  // 얼굴 따라가기 (움짤): a small picture of the area around the box -> faces, found in the offscreen page
+  'soopcap:face-detect': async (m) => { await ensureOffscreen(); return chrome.runtime.sendMessage({ target: 'offscreen', type: 'face', img: m.img }); },
   'soopcap:clip-info': (m) => clipInfo(m),
   // the video window stored the file(s) in the 임시 보관함 store; save them like any capture
   'soopcap:save-stored': async (m) => {
@@ -87,10 +90,39 @@ const handlers = {
     const res = await trySave(item);
     if (res.ok) await SCdb.pendingDel(item.id);
     else res.pending = true;
+    res.del = delInfo(item, res);
     updateBadge();
     return res;
   },
+  // 폴더 열기: show a downloaded file in Explorer / Finder (a folder picked in settings can't be opened by extensions)
+  'soopcap:show-saved': async (m) => { chrome.downloads.show(m.dl); return { ok: true }; },
+  // 삭제 on the "Saved as …" message: remove the file that was just saved (Downloads, chosen folder or 임시 보관함)
+  'soopcap:delete-saved': async (m) => {
+    const d = m.del || {};
+    if (d.dl != null) {
+      try { await chrome.downloads.removeFile(d.dl); } catch (_) { /* already moved or deleted */ }
+      chrome.downloads.erase({ id: d.dl }).catch(() => {});
+      return { ok: true };
+    }
+    if (d.path) {
+      const h = await SCdb.idbGet(d.folder === 'video' ? 'videoDirHandle' : 'dirHandle').catch(() => null);
+      if (!h) throw new Error('저장 폴더를 찾지 못했어요');
+      let dir = h;
+      for (const sub of d.path.slice(0, -1)) dir = await dir.getDirectoryHandle(sub);
+      await dir.removeEntry(d.path[d.path.length - 1]);
+      return { ok: true };
+    }
+    if (d.pending) { await SCdb.pendingDel(d.pending); updateBadge(); return { ok: true }; }
+    throw new Error('삭제할 파일 정보가 없어요');
+  },
 };
+// what 'soopcap:delete-saved' needs to find a saved file again
+function delInfo(item, res) {
+  if (res.ok && res.dl != null) return { dl: res.dl };
+  if (res.ok && res.path) return { folder: item.kind === 'video' ? 'video' : 'image', path: res.path };
+  if (res.pending) return { pending: item.id };
+  return null;
+}
 
 // ------------------------------------------------------------------ 영상 캡처: SOOP's 10-minute Clip replay
 // The Clip editor gets its playlist from get_clip_video_info.php, which only answers requests whose Referer is the
@@ -158,7 +190,7 @@ let offscreenReady = null;
 async function ensureOffscreen() {
   if (await chrome.offscreen.hasDocument()) return;
   if (!offscreenReady) {
-    offscreenReady = chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['BLOBS'], justification: 'Create blob URLs for downloading captures' })
+    offscreenReady = chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['BLOBS'], justification: 'Create blob URLs for downloading captures, and run face detection for the face-follow option' })
       .catch(err => { if (!/single offscreen/i.test(String(err))) throw err; })
       .finally(() => { offscreenReady = null; });
   }

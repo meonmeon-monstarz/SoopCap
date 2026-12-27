@@ -46,6 +46,8 @@
   .stop i { width: 9px; height: 9px; background: #fff; border-radius: 2px; display: inline-block; }
   .ghost { background: #3b3d45; color: #e2e4e9; }
   .ghost:hover { background: #464a53; }
+  .danger { background: #3b3d45; color: #ff8a90; }
+  .danger:hover { background: #ef565f; color: #fff; }
   .primary { background: #0182ff; color: #fff; }
   .primary:hover { background: #1b61c3; }
   .toast { position: fixed; right: 24px; bottom: 24px; z-index: 2147483647; display: flex; align-items: center; gap: 12px; max-width: 520px;
@@ -78,6 +80,20 @@
   .seg button { background: transparent; color: #9196a1; padding: 5px 12px; }
   .seg button.on { background: #464a53; color: #fcfcfd; }
   .grow { flex: 1; }
+  .cshade { position: absolute; background: rgba(12,13,14,.55); display: none; }
+  .cbox { position: absolute; border: 2px solid #0182ff; display: none; }
+  .cbox .dims { position: absolute; left: -2px; top: -24px; padding: 2px 7px; border-radius: 5px; background: #0182ff; color: #fcfcfd; font-size: 11px; font-weight: 700; white-space: nowrap; pointer-events: auto; cursor: move; }
+  .rs { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; background: #fff; border: 2px solid #0182ff; border-radius: 3px; cursor: nwse-resize; pointer-events: auto; }
+  .opts { position: absolute; left: -2px; top: calc(100% + 6px); display: flex; flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none; }
+  .mem { display: flex; align-items: center; gap: 5px; background: rgba(12,13,14,.78); color: #fcfcfd; font-size: 12px; padding: 3px 9px 3px 6px; border-radius: 6px; white-space: nowrap; cursor: pointer; pointer-events: auto; }
+  .mem input { margin: 0; accent-color: #0182ff; cursor: pointer; }
+  .low > .opts { top: auto; bottom: 6px; left: 6px; }
+  .box .dims.mv { cursor: move; pointer-events: auto; }
+  .box.rec .rs { pointer-events: auto; }
+  .ctrl .chk { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #e2e4e9; white-space: nowrap; cursor: pointer; margin-right: 4px; }
+  .ctrl .chk input { margin: 0; accent-color: #0182ff; cursor: pointer; }
+  .chint { position: absolute; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; background: rgba(0,0,0,.72); color: #fff; font-size: 12.5px; white-space: nowrap; transition: opacity .3s; opacity: 0; }
+  .chint b { color: #44a3ff; font-weight: 600; }
   `;
 
   function ensureHost() {
@@ -165,11 +181,23 @@
   window.addEventListener('keydown', e => {
     if (retired) return;
     const ch = settings.clipHotkey === undefined ? SC.DEFAULTS.clipHotkey : settings.clipHotkey;
-    if (ch && matchHotkey(e, ch) && !e.repeat && window === window.top && /^play\./.test(location.hostname)) {
+    if (ch && matchHotkey(e, ch) && !e.repeat && window === window.top && /^(play|vod)\./.test(location.hostname)) {
       // a bare key like ` must never fire while typing in chat (or any input / editable field), or mid-IME composition
       if (e.isComposing || ((!ch.ctrl && !ch.alt && !ch.meta) && isTyping(e))) return;
       e.preventDefault(); e.stopPropagation();
       openClipWindow();
+      return;
+    }
+    const ah = settings.arcHotkey;
+    if (ah && matchHotkey(e, ah) && !e.repeat && window === window.top) {
+      if (e.isComposing || ((!ah.ctrl && !ah.alt && !ah.meta) && isTyping(e))) return;
+      e.preventDefault(); e.stopPropagation();
+      if (!alive()) { toast('확장 프로그램이 새로고침되었어요', '이 탭을 새로고침(F5)하면 다시 쓸 수 있어요.', null, true); return; }
+      const on = !settings.arcacon, later = state !== 'idle' ? ' · 다음 캡처부터 적용' : '';
+      SC.setSettings({ arcacon: on }).then(s => {
+        settings = s;
+        toast(on ? '아카콘 모드 켜짐' : '아카콘 모드 꺼짐', (on ? `1:1 · ${s.arcaconSize}×${s.arcaconSize} · ` : '출력 형식 ') + SC.outFormat(s).toUpperCase() + later, null, false, 2500);
+      }).catch(() => {});
       return;
     }
     if (matchHotkey(e, settings.videoHotkey || SC.DEFAULTS.videoHotkey) && !e.repeat) {
@@ -197,11 +225,12 @@
     if (retired) return;
     if (msg && msg.type === 'soopcap:toggle' && window === window.top) toggle();
     if (msg && msg.type === 'soopcap:edit-last' && window === window.top && lastCapture) openTrim();
+    if (msg && msg.type === 'soopcap:video' && window === window.top) videoCapture();
   });
 
   function toggle() {
     if (state === 'idle') startSelect();
-    else if (state === 'selecting') cancelSelect();
+    else if (state === 'selecting') { if (selStart) selStart(); else cancelSelect(); }
     else if (state === 'recording') stopRecording();
   }
 
@@ -218,7 +247,11 @@
     const dim = el('div', 'dim');
     const frame = el('div', 'vidframe');
     const box = el('div', 'box'); box.style.display = 'none';
-    const dims = el('div', 'dims'); box.appendChild(dims);
+    const dims = el('div', 'dims mv'); box.appendChild(dims); dims.title = '끌어서 옮기기';
+    const rs = el('div', 'rs'); rs.title = '끌어서 크기 조절'; box.appendChild(rs);
+    const { opts, mem, memChk, face, faceChk } = areaOpts(settings.rememberArea, settings.faceFollow); box.appendChild(opts);
+    faceChk.addEventListener('change', () => { settings.faceFollow = faceChk.checked; SC.setSettings({ faceFollow: faceChk.checked }); });
+    box.style.pointerEvents = 'none'; [dims, rs, mem, face].forEach(e => { e.style.pointerEvents = 'auto'; });
     const hk = SC.hotkeyLabel(settings.hotkey);
     const hint = el('div', 'hint',
       (settings.preroll ? '<span class="dot"></span><span>미리 녹화 중</span><span class="sep"></span>' : '') +
@@ -235,6 +268,23 @@
     startPreroll(cur.v); // begin buffering immediately so the moment that triggered the hotkey is kept
 
     let start = null, rect = null, shift = false, lastPt = null;
+    let mode = null, ready = false, r0 = null, moved = false; // ready: a box is placed and waits for Enter / hotkey / click inside
+    const readyHint = () => {
+      hint.innerHTML = (settings.preroll ? '<span class="dot"></span><span>미리 녹화 중</span><span class="sep"></span>' : '') + (arc ? '<span class="badge">아카콘</span>' : '') +
+        `<span class="kbd">Enter</span><span>·</span><span class="kbd">${hk}</span><span>·</span><span>영역 안 클릭: <b>녹화 시작</b></span><span class="sep"></span><span>바깥 드래그: 새 영역</span><span class="sep"></span><span class="kbd">Esc</span><span>취소</span>`;
+      hint.style.display = '';
+    };
+    // 영역 기억하기: the area is kept as fractions of the video picture
+    const saveArea = r => {
+      if (!settings.rememberArea || !r) return;
+      const c = cur.cr, a = { x: (r.x - c.x) / c.w, y: (r.y - c.y) / c.h, w: r.w / c.w, h: r.h / c.h };
+      const k = v => +Math.max(0, Math.min(1, v)).toFixed(4);
+      settings.savedArea = { x: k(a.x), y: k(a.y), w: k(a.w), h: k(a.h) };
+      SC.setSettings({ savedArea: settings.savedArea });
+    };
+    memChk.addEventListener('change', () => { settings.rememberArea = memChk.checked; SC.setSettings({ rememberArea: memChk.checked }); saveArea(rect); });
+    const inRect = p => rect && p.x >= rect.x && p.x <= rect.x + rect.w && p.y >= rect.y && p.y <= rect.y + rect.h;
+    const clampToVideo = r => { const b = cur.cr.vis; const x = Math.max(b.x, Math.min(b.x + b.w - r.w, r.x)), y = Math.max(b.y, Math.min(b.y + b.h - r.h, r.y)); return { ...r, x, y }; };
     const compute = (p) => {
       const b = cur.cr.vis;
       const px = Math.max(b.x, Math.min(b.x + b.w, p.x)), py = Math.max(b.y, Math.min(b.y + b.h, p.y));
@@ -257,10 +307,35 @@
       dims.textContent = arc ? `${vw}×${vh} → ${settings.arcaconSize}×${settings.arcaconSize}` : `${vw}×${vh}`;
       dims.style.top = rect.y < 30 ? '4px' : '-26px';
       dims.style.left = rect.y < 30 ? '4px' : '-2px';
+      box.classList.toggle('low', rect.y + rect.h > cur.cr.vis.y + cur.cr.vis.h - 56);
       dim.style.display = 'none';
     };
+    const begin = r => {
+      saveArea(r);
+      finishSelect();
+      // on a live page, recording something other than the main (largest) player = the Clip editor's video
+      const typeHint = /^play\./.test(location.hostname) && list.length > 1 && largest(list).v !== cur.v ? 'clip' : null;
+      startRecording(cur.v, r, typeHint);
+    };
+    selStart = () => { if (ready && rect) begin(rect); else cancelSelect(); }; // hotkey while selecting
+    { // reopen the remembered area
+      const a = settings.rememberArea && settings.savedArea, c = cur.cr;
+      if (a && a.w > 0 && a.h > 0) {
+        let r = { x: c.x + a.x * c.w, y: c.y + a.y * c.h, w: a.w * c.w, h: a.h * c.h };
+        if (arc) { const m = Math.min(r.w, r.h); r.w = r.h = m; }
+        rect = clampToVideo(r); ready = true; draw(); readyHint();
+      }
+    }
     const onDown = e => {
       if (e.button !== 0) return;
+      if (mem.contains(e.target) || face.contains(e.target)) return; // the checkboxes
+      const pt = { x: e.clientX, y: e.clientY };
+      if (rect && (e.target === rs || e.target === dims || (ready && inRect(pt)))) {
+        e.preventDefault(); e.stopPropagation();
+        mode = e.target === rs ? 'size' : e.target === dims ? 'move' : 'press'; r0 = { ...rect }; start = pt; moved = false; shift = e.shiftKey;
+        return;
+      }
+      mode = null;
       e.preventDefault(); e.stopPropagation();
       const hit = videoAt(e.clientX, e.clientY, list);
       if (hit && hit.v !== cur.v) startPreroll(hit.v);
@@ -270,12 +345,29 @@
     };
     const onMove = e => {
       lastPt = { x: e.clientX, y: e.clientY };
-      if (!start) { const c = videoAt(e.clientX, e.clientY, list); if (c && c !== cur) { cur = c; showFrame(cur); } return; }
+      if (!start) { if (!ready) { const c = videoAt(e.clientX, e.clientY, list); if (c && c !== cur) { cur = c; showFrame(cur); } } return; }
+      if (mode) {
+        const dx = e.clientX - start.x, dy = e.clientY - start.y;
+        if (!moved && Math.hypot(dx, dy) < 4) return;
+        moved = true;
+        if (mode === 'size') {
+          const b = cur.cr.vis;
+          let w = Math.max(12, Math.min(b.x + b.w - r0.x, r0.w + dx)), h = Math.max(12, Math.min(b.y + b.h - r0.y, r0.h + dy));
+          if (arc || e.shiftKey) { const m = Math.min(Math.max(w, h), b.x + b.w - r0.x, b.y + b.h - r0.y); w = h = m; }
+          rect = { ...r0, w, h };
+        } else rect = clampToVideo({ ...r0, x: r0.x + dx, y: r0.y + dy }); // move (size label, or drag inside the box)
+        draw(); return;
+      }
       shift = e.shiftKey; rect = compute(lastPt); draw();
     };
     const onUp = e => {
       if (!start || e.button !== 0) return;
       e.preventDefault(); e.stopPropagation();
+      if (mode) { // adjusted the placed box (or clicked inside it: start)
+        const m = mode; mode = null; start = null;
+        if (m === 'press' && !moved) { begin(rect); return; }
+        ready = true; saveArea(rect); readyHint(); return;
+      }
       let r = rect;
       if (!r || r.w < 8 || r.h < 8) {
         // click = whole video (arcacon: biggest centered square around click)
@@ -287,16 +379,14 @@
           r = { x: cx - s / 2, y: cy - s / 2, w: s, h: s };
         } else r = { ...b };
       }
-      finishSelect();
-      // on a live page, recording something other than the main (largest) player = the Clip editor's video
-      const typeHint = /^play\./.test(location.hostname) && list.length > 1 && largest(list).v !== cur.v ? 'clip' : null;
-      startRecording(cur.v, r, typeHint);
+      begin(r);
     };
     const onKey = e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelSelect(); return; }
+      if (e.key === 'Enter' && e.type === 'keydown' && ready && rect) { e.preventDefault(); e.stopPropagation(); begin(rect); return; }
       if (e.key === 'Shift' && start && lastPt) { shift = e.type === 'keydown'; rect = compute(lastPt); draw(); }
     };
-    const block = e => { e.preventDefault(); e.stopPropagation(); };
+    const block = e => { if (mem.contains(e.target) || face.contains(e.target)) return; e.preventDefault(); e.stopPropagation(); };
     layer.addEventListener('pointerdown', onDown);
     window.addEventListener('pointermove', onMove, true);
     window.addEventListener('pointerup', onUp, true);
@@ -309,9 +399,10 @@
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('keyup', onKey, true);
       layer.remove();
-      selCleanup = null;
+      selCleanup = null; selStart = null;
     };
   }
+  let selStart = null; // set while selecting: the hotkey starts a placed box
   function finishSelect() { if (selCleanup) selCleanup(); }
   function cancelSelect() { finishSelect(); stopPreroll(); state = 'idle'; }
 
@@ -364,7 +455,7 @@
       if (settings.maxRes === '1080') k = Math.min(1, 1920 / sw, 1080 / sh);
       ow = Math.max(2, Math.round(sw * k)); oh = Math.max(2, Math.round(sh * k));
     }
-    const fmt = arc ? 'webp' : settings.format;
+    const fmt = SC.outFormat(settings);
     if (fmt === 'mp4') { ow -= ow % 2; oh -= oh % 2; }
 
     const canvas = new OffscreenCanvas(ow, oh);
@@ -391,6 +482,8 @@
     // ask the service worker for the real streamer (VOD/Clip: original streamer, not the uploader) while recording
     const metaP = alive() ? chrome.runtime.sendMessage({ type: 'soopcap:meta', hint: { type: meta.type, title: meta.title } }).catch(() => null) : null;
     Object.assign(s, { mode: 'rec', sx, sy, sw, sh, ow, oh, fmt, arc, canvas, ctx, quality, startWall: performance.now(), meta, metaP });
+    // 얼굴 따라가기 (test): only for a chosen area, not the whole video
+    if (settings.faceFollow && (sw < video.videoWidth - 2 || sh < video.videoHeight - 2) && alive()) startFollow(s);
 
     // crop the buffered full frames in the background, one at a time
     const crop = { sx, sy, sw, sh, vw: video.videoWidth, vh: video.videoHeight };
@@ -410,6 +503,28 @@
       if (!video.isConnected) stopRecording('영상 요소가 바뀌어 녹화를 멈췄어요');
       else if (rec && performance.now() - rec.startWall > settings.maxSeconds * 1000) stopRecording(`최대 ${settings.maxSeconds}초에 도달했어요`);
     }, 250);
+  }
+
+  // 얼굴 따라가기 (test): about 10 times a second, send a small picture of the area around the box to the offscreen page,
+  // which finds faces (SOOP pages can't run the detector); onFrame then eases the box toward the face.
+  function startFollow(s) {
+    s.fol = new SCFollow({ x: s.sx, y: s.sy, w: s.sw, h: s.sh }, s.video.videoWidth, s.video.videoHeight);
+    s.folT = null;
+    const cv = new OffscreenCanvas(256, 256), c = cv.getContext('2d');
+    let busy = false;
+    s.folTimer = setInterval(async () => {
+      if (busy || s.stopped || !alive()) return;
+      busy = true;
+      try {
+        const r = s.fol.region(), k = Math.min(1, 256 / Math.max(r.w, r.h));
+        cv.width = Math.max(16, Math.round(r.w * k)); cv.height = Math.max(16, Math.round(r.h * k));
+        c.drawImage(s.video, r.x, r.y, r.w, r.h, 0, 0, cv.width, cv.height);
+        const img = await blobToDataUrl(await cv.convertToBlob({ type: 'image/jpeg', quality: 0.85 }));
+        const res = await chrome.runtime.sendMessage({ type: 'soopcap:face-detect', img });
+        if (res && res.ok) s.fol.feed(res.faces.map(f => ({ x: r.x + f.x / k, y: r.y + f.y / k, w: f.w / k, h: f.h / k })), performance.now() / 1000);
+        else if (res && !s.folWarned) { s.folWarned = true; console.warn('[SoopCap] face detection', res.error); }
+      } catch (_) { /* keep recording without following */ } finally { busy = false; }
+    }, 100);
   }
 
   async function cropRaw(e, c, ow, oh, quality) {
@@ -443,6 +558,7 @@
           entry = { t, blob: null, raw: true, vw, vh };
           while (s.frames.length && t - s.frames[0].t > s.preSec) s.frames.shift();
         } else {
+          if (s.fol) { const c = s.fol.step(s.folT === null ? 0 : t - s.folT); s.folT = t; s.sx = c.x; s.sy = c.y; }
           s.ctx.drawImage(s.video, s.sx, s.sy, s.sw, s.sh, 0, 0, s.ow, s.oh);
           entry = { t, blob: null };
         }
@@ -464,7 +580,7 @@
     const pad = 3;
     const box = el('div', 'box rec');
     Object.assign(box.style, { left: rect.x - pad + 'px', top: rect.y - pad + 'px', width: rect.w + pad * 2 + 'px', height: rect.h + pad * 2 + 'px', borderWidth: '2px' });
-    const dims = el('div', 'dims', `REC · ${rec.ow}×${rec.oh}${rec.arc ? ' · 아카콘' : ''}`); box.appendChild(dims);
+    const dims = el('div', 'dims', `REC · ${rec.ow}×${rec.oh}${rec.arc ? ' · 아카콘' : ''}${rec.fol ? ' · 얼굴 따라가기' : ''}`); box.appendChild(dims);
     if (rect.y < 34) { dims.style.top = '4px'; dims.style.left = '4px'; }
     const ctrl = el('div', 'ctrl');
     const time = el('span', 'time', '0.0s');
@@ -473,17 +589,75 @@
     stop.addEventListener('click', e => { e.stopPropagation(); stopRecording(); });
     const cancel = el('button', 'ghost', '취소');
     cancel.addEventListener('click', e => { e.stopPropagation(); stopRecording(null, true); });
-    ctrl.append(el('span', 'dot'), time, sub, stop, cancel);
-    // place control below the box, or above if no room
-    const below = rect.y + rect.h + pad + 10;
-    ctrl.style.left = Math.max(8, Math.min(innerWidth - 330, rect.x)) + 'px';
-    ctrl.style.top = (below + 44 < innerHeight ? below : Math.max(8, rect.y - pad - 52)) + 'px';
+    // 영역 기억하기 and 얼굴 따라가기 (checking it starts following from now on) live in the bar, so nothing covers them
+    const { mem, memChk, face, faceChk } = areaOpts(settings.rememberArea, !!rec.fol, 'chk');
+    ctrl.append(el('span', 'dot'), time, sub, el('span', 'sep'), mem, face, stop, cancel);
     layer.append(box, ctrl);
     shadow.appendChild(layer);
-    recUI = { layer, time, sub };
+    // place the bar below the box, or above if no room; keep it on screen
+    const below = rect.y + rect.h + pad + 10, cw = ctrl.offsetWidth || 520;
+    ctrl.style.left = Math.max(8, Math.min(innerWidth - cw - 8, rect.x)) + 'px';
+    ctrl.style.top = (below + 44 < innerHeight ? below : Math.max(8, rect.y - pad - 52)) + 'px';
+    if (rec.fol) box.style.transition = 'left .2s linear, top .2s linear';
+    faceChk.addEventListener('change', () => {
+      settings.faceFollow = faceChk.checked; SC.setSettings({ faceFollow: faceChk.checked });
+      const r = rec; if (!r) return;
+      if (faceChk.checked && !r.fol) { startFollow(r); recUI.box.style.transition = 'left .2s linear, top .2s linear'; }
+      else if (!faceChk.checked && r.fol) { clearInterval(r.folTimer); r.fol = null; }
+      dims.textContent = `REC · ${r.ow}×${r.oh}${r.arc ? ' · 아카콘' : ''}${r.fol ? ' · 얼굴 따라가기' : ''}`;
+    });
+    // move (drag the label) / resize (bottom-right corner, same shape: the file keeps its size) while recording
+    const rs = el('div', 'rs'); rs.title = '끌어서 크기 조절'; box.appendChild(rs);
+    dims.classList.add('mv'); dims.title = '끌어서 옮기기';
+    const recDrag = kind => e => {
+      if (e.button !== 0 || !rec) return;
+      e.preventDefault(); e.stopPropagation();
+      const r = rec, cr = contentRect(r.video); if (!cr) return;
+      const x0 = e.clientX, y0 = e.clientY, s0 = { sx: r.sx, sy: r.sy, sw: r.sw, sh: r.sh };
+      const VW = r.video.videoWidth, VH = r.video.videoHeight;
+      box.style.transition = 'none';
+      const mv = ev => {
+        const dx = (ev.clientX - x0) * cr.sx, dy = (ev.clientY - y0) * cr.sy;
+        if (kind === 'move') { r.sx = Math.round(Math.max(0, Math.min(VW - s0.sw, s0.sx + dx))); r.sy = Math.round(Math.max(0, Math.min(VH - s0.sh, s0.sy + dy))); }
+        else {
+          const k = Math.max(16 / s0.sw, 16 / s0.sh, Math.min((VW - s0.sx) / s0.sw, (VH - s0.sy) / s0.sh, Math.max((s0.sw + dx) / s0.sw, (s0.sh + dy) / s0.sh)));
+          r.sw = Math.round(s0.sw * k); r.sh = Math.round(s0.sh * k);
+        }
+        if (r.fol) { Object.assign(r.fol, { w: r.sw, h: r.sh, cx: r.sx + r.sw / 2, cy: r.sy + r.sh / 2, tx: r.sx + r.sw / 2, ty: r.sy + r.sh / 2, face: null, off: null }); }
+        placeRecBox();
+      };
+      const up = () => { window.removeEventListener('pointermove', mv, true); window.removeEventListener('pointerup', up, true); if (r.fol) box.style.transition = 'left .2s linear, top .2s linear'; };
+      window.addEventListener('pointermove', mv, true); window.addEventListener('pointerup', up, true);
+    };
+    dims.addEventListener('pointerdown', recDrag('move'));
+    rs.addEventListener('pointerdown', recDrag('size'));
+    memChk.addEventListener('change', () => {
+      settings.rememberArea = memChk.checked;
+      const r = rec, patch = { rememberArea: memChk.checked };
+      if (memChk.checked && r) { const k = v => +Math.max(0, Math.min(1, v)).toFixed(4); patch.savedArea = settings.savedArea = { x: k(r.sx / r.video.videoWidth), y: k(r.sy / r.video.videoHeight), w: k(r.sw / r.video.videoWidth), h: k(r.sh / r.video.videoHeight) }; }
+      SC.setSettings(patch);
+    });
+    recUI = { layer, time, sub, box, pad, dims };
+  }
+  function placeRecBox() {
+    if (!rec || !recUI) return;
+    const cr = contentRect(rec.video), p = recUI.pad;
+    if (!cr) return;
+    Object.assign(recUI.box.style, { left: cr.x + rec.sx / cr.sx - p + 'px', top: cr.y + rec.sy / cr.sy - p + 'px', width: rec.sw / cr.sx + p * 2 + 'px', height: rec.sh / cr.sy + p * 2 + 'px' });
+  }
+  // the checkboxes under a capture box: 영역 기억하기, 얼굴 따라가기 (test)
+  function areaOpts(remember, follow, cls = 'mem') {
+    const opts = el('div', 'opts');
+    const mem = el('label', cls, '<input type="checkbox">영역 기억하기'), face = el('label', cls, '<input type="checkbox">얼굴 따라가기 <span style="opacity:.6">테스트</span>');
+    opts.append(mem, face);
+    const memChk = mem.querySelector('input'), faceChk = face.querySelector('input');
+    memChk.checked = !!remember; faceChk.checked = !!follow;
+    [mem, face].forEach(l => l.addEventListener('pointerdown', e => e.stopPropagation()));
+    return { opts, mem, memChk, face, faceChk };
   }
   function tickUI() {
     if (!rec || !recUI) return;
+    if (rec.fol) placeRecBox(); // show where the box has moved to
     const el2 = rec.frames.length ? rec.frames[rec.frames.length - 1].t - rec.frames[0].t : 0;
     recUI.time.textContent = el2.toFixed(1) + 's';
     recUI.sub.textContent = rec.frames.length + 'f' + (rec.preDur > 0.05 ? ` · 미리녹화 ${rec.preDur.toFixed(1)}s` : '') + (rec.video.paused ? ' · 일시정지됨' : '');
@@ -493,7 +667,7 @@
     if (!rec || rec.stopped) return;
     const r = rec; r.stopped = true; rec = null;
     try { r.video.cancelVideoFrameCallback(r.handle); } catch (_) {}
-    clearInterval(r.timer); clearInterval(r.watch);
+    clearInterval(r.timer); clearInterval(r.watch); clearInterval(r.folTimer);
     if (recUI) { recUI.layer.remove(); recUI = null; }
     if (discard) { state = 'idle'; return; }
     state = 'saving';
@@ -551,14 +725,37 @@
     return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
   }
 
+  const ARCACON_LIMIT = 10 * 1000 * 1000; // Arca.live: Arcacon files must be under 10MB
+  // the full-size steps lower the quality only; the last steps shrink to 100×100 (Arcacon's other size)
+  const GIF_STEPS = [{ colors: 255, same: 18 }, { colors: 160, same: 26 }, { colors: 96, same: 36 }, { colors: 64, same: 48 },
+    { size: 100, colors: 255, same: 18 }, { size: 100, colors: 128, same: 30 }, { size: 100, colors: 64, same: 48 }];
   async function saveCapture(cap, from, to, fmt, note) {
     const frames = cap.frames.slice(from, to);
     const dur = frames.reduce((a, f) => a + f.dur, 0) / 1000;
-    let blob, ext;
+    let blob, ext, outW = cap.width, outH = cap.height, fitFailed = false;
     if (fmt === 'mp4') {
       const t = toast('MP4 인코딩 중…', `${frames.length}프레임`, null, false, 0);
       blob = await SCEnc.encodeMp4(frames, cap.width, cap.height, cap.fps, p => t.set('MP4 인코딩 중… ' + Math.round(p * 100) + '%'));
       t.close(); ext = 'mp4';
+    } else if (fmt === 'gif') {
+      let t = frames.length > 60 || cap.width * cap.height > 300000 ? toast('GIF 만드는 중…', `${frames.length}프레임`, null, false, 0) : null;
+      // Arcacon takes files under 10MB. Too big: lower the quality first, then shrink to 100×100, then give up with an error.
+      const steps = cap.arc ? GIF_STEPS.filter(st => !st.size || st.size < cap.width) : [GIF_STEPS[0]];
+      let label = 'GIF 만드는 중… ';
+      for (let i = 0; i < steps.length; i++) {
+        const st = steps[i];
+        if (st.size) outW = outH = st.size;
+        blob = await SCEnc.encodeGif(frames, outW, outH, p => t && t.set(label + Math.round(p * 100) + '%'), st);
+        if (blob.size < ARCACON_LIMIT) {
+          if (i > 0) note = [note, `10MB에 맞춰 ${st.size ? `${st.size}×${st.size}로 줄였어요` : '화질을 낮췄어요'} (${st.colors}색)`].filter(Boolean).join(' · ');
+          break;
+        }
+        if (!cap.arc) break;
+        if (i === steps.length - 1) { fitFailed = true; break; }
+        label = `10MB가 넘어 다시 만드는 중 (${i + 1}/${steps.length - 1})… `;
+        if (!t) t = toast(label, `${(blob.size / 1048576).toFixed(1)}MB → 10MB 미만으로`, null, false, 0);
+      }
+      if (t) t.close(); ext = 'gif';
     } else {
       blob = await SCEnc.muxAnimatedWebP(frames, cap.width, cap.height, 0); ext = 'webp';
     }
@@ -568,29 +765,41 @@
     const clipNote = copied === true ? ' · 클립보드에 복사됨' : copied === false ? ' · ⚠ 클립보드 복사 실패 — 복사 버튼을 눌러 주세요' : '';
     const meta = await resolvedMeta(cap);
     const base = SC.renderTemplate(settings.template, {
-      ...meta, width: cap.width, height: cap.height, dur: dur.toFixed(1), mode: cap.arc ? 'arcacon' : 'normal',
+      ...meta, width: outW, height: outH, dur: dur.toFixed(1), mode: cap.arc ? 'arcacon' : 'normal',
     });
     const filename = `${base}.${ext}`;
     let res;
     if (alive()) {
-      try { res = await sendToBackground(blob, filename, { width: cap.width, height: cap.height, dur, streamer: meta.streamer, nick: meta.nick, arc: cap.arc }); }
+      try { res = await sendToBackground(blob, filename, { width: outW, height: outH, dur, streamer: meta.streamer, nick: meta.nick, arc: cap.arc }); }
       catch (err) { if (alive()) throw err; }
     }
     if (!res) res = directDownload(blob, filename); // extension was reloaded mid-capture: don't lose the file
     const sizeMb = (blob.size / 1048576).toFixed(blob.size > 10485760 ? 1 : 2);
-    const warn = cap.arc && blob.size > 10 * 1048576 ? ' · ⚠ 아카콘 10MB 초과' : '';
+    const shortName = (res.name || filename).split('/').pop();
+    const openBtn = res.del && res.del.dl != null ? { label: '폴더 열기', fn: () => chrome.runtime.sendMessage({ type: 'soopcap:show-saved', dl: res.del.dl }).catch(() => {}) } : null;
+    const delBtn = res.del ? { label: '삭제', danger: true, fn: async () => {
+      const r = await chrome.runtime.sendMessage({ type: 'soopcap:delete-saved', del: res.del }).catch(err => ({ ok: false, error: String(err && err.message || err) }));
+      if (r && r.ok) toast('삭제했어요', `${shortName} · 다시 저장하려면 자르기`, [{ label: '자르기', fn: openTrim }], false, 6000);
+      else toast('삭제하지 못했어요', (r && r.error) || '', null, true, 8000);
+    } } : null;
+    const warn = cap.arc && blob.size >= ARCACON_LIMIT ? ' · ⚠ 아카콘 10MB 초과 — 자르기로 짧게 줄여 주세요' : '';
     if (res.pending) {
       // not written (e.g. folder permission missing) but safe in the extension's 임시 보관함
       const why = res.reason === 'permission' ? '저장 폴더 쓰기 권한이 없어요' : res.reason === 'nofolder' ? '저장 폴더가 선택되지 않았어요' : (res.error || '저장하지 못했어요');
       toast('임시 보관함에 보관했어요', `${why} · ${filename.split('/').pop()} · ${sizeMb}MB — 보관함에서 권한 허용 후 저장하세요`,
-        [{ label: '보관함 열기', primary: true, fn: openPending }, copyBtn, { label: '자르기', fn: openTrim }], true, 15000);
+        [{ label: '보관함 열기', primary: true, fn: openPending }, copyBtn, { label: '자르기', fn: openTrim }, delBtn].filter(Boolean), true, 15000);
       return;
     }
     if (!res.ok) throw new Error(res.error || '저장 응답 없음');
+    if (fitFailed) { // even 100×100 at the lowest quality is 10MB or more: the file is saved, but it won't upload as an Arcacon
+      toast('아카콘 등록을 위해 이미지 크기를 줄이는 데 실패했습니다.', `${res.name} · ${outW}×${outH} · ${dur.toFixed(1)}s · ${sizeMb}MB — 파일은 저장했어요. 자르기로 짧게 줄여 다시 저장해 주세요.`,
+        [{ label: '자르기', primary: true, fn: openTrim }, openBtn, copyBtn, delBtn].filter(Boolean), true, 15000);
+      return;
+    }
     if (settings.toast || warn || copied === false) {
       toast(`Saved as ${res.name}`,
-        `${res.where} · ${cap.width}×${cap.height} · ${dur.toFixed(1)}s · ${sizeMb}MB${warn}${clipNote}` + (note ? ` · ${note}` : ''),
-        [copyBtn, { label: '자르기', primary: false, fn: openTrim }], false, copied === false ? 12000 : 7000);
+        `${res.where} · ${outW}×${outH} · ${dur.toFixed(1)}s · ${sizeMb}MB${warn}${clipNote}` + (note ? ` · ${note}` : ''),
+        [openBtn, copyBtn, { label: '자르기', primary: false, fn: openTrim }, delBtn].filter(Boolean), false, copied === false ? 12000 : 7000);
     }
   }
 
@@ -666,7 +875,7 @@
     msg.append(a, b);
     box.appendChild(msg);
     const acts = el('div', 'acts');
-    (actions || []).forEach(x => { const btn = el('button', x.primary ? 'primary' : 'ghost'); btn.textContent = x.label; btn.onclick = () => { if (!x.keep) close(); const r = x.fn(); if (x.keep) Promise.resolve(r).then(ok => { btn.textContent = ok === false ? '복사 실패' : '복사됨'; }); }; acts.appendChild(btn); });
+    (actions || []).forEach(x => { const btn = el('button', x.primary ? 'primary' : x.danger ? 'danger' : 'ghost'); btn.textContent = x.label; btn.onclick = () => { if (!x.keep) close(); const r = x.fn(); if (x.keep) Promise.resolve(r).then(ok => { btn.textContent = ok === false ? '복사 실패' : '복사됨'; }); }; acts.appendChild(btn); });
     const xb = el('button', 'x', '×'); xb.onclick = () => close(); acts.appendChild(xb);
     box.appendChild(acts);
     shadow.appendChild(box);
@@ -685,7 +894,7 @@
     const cap = lastCapture, N = cap.frames.length;
     const starts = []; let acc = 0; cap.frames.forEach(f => { starts.push(acc); acc += f.dur; });
     const total = acc;
-    let a = 0, b = N, pos = 0, playing = true, fmt = cap.arc ? 'webp' : cap.fmt;
+    let a = 0, b = N, pos = 0, playing = true, fmt = cap.fmt;
 
     const modal = el('div', 'modal');
     const panel = el('div', 'panel');
@@ -704,8 +913,8 @@
     const info = el('div', 'info');
     const play = el('button', 'ghost', '일시정지');
     const seg = el('div', 'seg');
-    const bw = el('button', '', 'WebP'), bm = el('button', '', 'MP4');
-    if (!cap.arc) seg.append(bw, bm);
+    const fmts = { webp: el('button', '', 'WebP'), gif: el('button', '', 'GIF'), mp4: el('button', '', 'MP4') };
+    seg.append(fmts.webp, fmts.gif, fmts.mp4);
     const save = el('button', 'primary', '저장');
     row.append(info, el('div', 'grow'), play, seg, save);
     body.append(range, row);
@@ -723,7 +932,7 @@
       ph.style.left = pct(pos) + '%';
       const len = (b >= N ? total : starts[b]) - starts[a];
       info.innerHTML = `<b>${fmtT(starts[a])}</b> – <b>${fmtT(b >= N ? total : starts[b])}</b> · ${fmtT(len)} · ${b - a}프레임 · ${cap.width}×${cap.height}`;
-      bw.className = fmt === 'webp' ? 'on' : ''; bm.className = fmt === 'mp4' ? 'on' : '';
+      for (const k in fmts) fmts[k].className = fmt === k ? 'on' : '';
     };
     let drawing = false, wantPos = -1;
     const show = async (i) => {
@@ -762,7 +971,7 @@
     h1.addEventListener('pointerdown', drag(1)); h2.addEventListener('pointerdown', drag(2));
     track.addEventListener('pointerdown', e => { const i = Math.min(Math.max(idxAt(e.clientX), a), b - 1); pos = i; show(i); refresh(); });
     play.onclick = () => { playing = !playing; play.textContent = playing ? '일시정지' : '재생'; };
-    bw.onclick = () => { fmt = 'webp'; refresh(); }; bm.onclick = () => { fmt = 'mp4'; refresh(); };
+    for (const k in fmts) fmts[k].onclick = () => { fmt = k; refresh(); };
     const close = () => { alive = false; clearTimeout(timer); modal.remove(); window.removeEventListener('keydown', onKey, true); };
     const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } if (e.key === ' ') { e.preventDefault(); e.stopPropagation(); play.onclick(); } };
     window.addEventListener('keydown', onKey, true);
@@ -815,6 +1024,13 @@
     if (p0[0] && !/^\d+$/.test(p0[1] || '')) liveBroadNo(p0[0]).then(n => { broadNoCache = n; }); // URL without the broadcast number
   }
   function openClipWindow() {
+    if (/^vod\./.test(location.hostname)) {
+      // VOD: SOOP's own (hidden) 유저 클립 button opens the editor at the current playback time; a click from the key press is allowed
+      const b = document.querySelector('button.user_clip');
+      if (b) b.click();
+      else toast('이 VOD에서는 Clip 창을 열 수 없어요', '유저 클립을 만들 수 없는 영상이거나, 페이지가 아직 준비되지 않았어요.', null, true);
+      return;
+    }
     const p = location.pathname.split('/').filter(Boolean);
     const bj = p[0];
     if (!bj) return;
@@ -832,6 +1048,7 @@
     });
   }
 
+  let clipCropNow = () => null; // set by the Clip editor setup below
   function clipSave() {
     const track = document.querySelector('#clip-track');
     const video = document.querySelector('#player_area video') || document.querySelector('video');
@@ -844,9 +1061,9 @@
     // the editor shows the last N minutes of its playlist: editor time + (video length - editor length) = playlist time
     const off = durText ? Math.max(0, video.duration - toSec(durText)) : 0;
     const q = new URLSearchParams(location.search);
-    const job = { mode: 'clip', m3u8, from: a + off, to: b + off, editorDur: video.duration, bj: q.get('bj_id') || '', broadNo: q.get('broad_no') || '' };
+    const job = { mode: 'clip', m3u8, from: a + off, to: b + off, editorDur: video.duration, bj: q.get('bj_id') || '', broadNo: q.get('broad_no') || '', crop: clipCropNow() };
     chrome.runtime.sendMessage({ type: 'soopcap:video-start', job })
-      .then(() => toast(`${Math.round(b - a)}초 구간을 저장하는 중…`, '작은 창에서 진행 상황을 보여 드려요.', null, false, 3000))
+      .then(() => toast(`${Math.round(b - a)}초 구간${job.crop ? '(선택 영역)' : ''}을 저장하는 중…`, '작은 창에서 진행 상황을 보여 드려요.', null, false, 3000))
       .catch(err => toast('저장 창을 열지 못했어요', String(err && err.message || err), null, true));
   }
 
@@ -880,11 +1097,139 @@
         // sit just above SOOP's blue 클립생성 bar instead of covering it
         const place = () => { const bar = document.querySelector('.u_clip_submit'); const r = bar && bar.getBoundingClientRect(); if (r && r.height) btn.style.bottom = Math.round(window.innerHeight - r.top + 10) + 'px'; };
         place(); window.addEventListener('resize', place); setTimeout(place, 1000);
+        restoreClip(s);
+        setTimeout(() => { drawArea(); flashHint(6000); }, 1200);
       }
     };
+
+    // Capture area: the whole frame unless the user drags on the video (no click needed, unlike 움짤).
+    // A click outside the box goes back to the whole frame. Clicks without a drag still reach SOOP's player.
+    let clipCrop = null; // fractions of the video frame
+    let ui = null, hintT = 0, cd = null, swallow = false;
+    const clipVideo = () => document.querySelector('#player_area video') || document.querySelector('video');
+    const els = () => {
+      if (ui && ui.layer.isConnected) return ui;
+      ensureHost();
+      const layer = el('div', 'layer'); layer.style.pointerEvents = 'none';
+      const shades = [0, 1, 2, 3].map(() => layer.appendChild(el('div', 'cshade')));
+      const box = layer.appendChild(el('div', 'cbox')), dims = box.appendChild(el('div', 'dims')), hint = layer.appendChild(el('div', 'chint'));
+      const rs = box.appendChild(el('div', 'rs'));
+      const { opts, mem, face, faceChk } = areaOpts(settings.videoRememberArea, settings.videoFaceFollow); box.appendChild(opts);
+      faceChk.addEventListener('change', e => { settings.videoFaceFollow = e.target.checked; SC.setSettings({ videoFaceFollow: e.target.checked }); drawArea(); });
+      dims.title = '끌어서 옮기기'; rs.title = '끌어서 크기 조절';
+      dims.addEventListener('pointerdown', handleDrag('move'));
+      rs.addEventListener('pointerdown', handleDrag('size'));
+      mem.querySelector('input').addEventListener('change', e => { settings.videoRememberArea = e.target.checked; SC.setSettings({ videoRememberArea: e.target.checked }); rememberClip(); });
+      shadow.prepend(layer); // under 움짤 selection and toasts
+      return (ui = { layer, shades, box, dims, hint, mem, face });
+    };
+    const drawArea = () => {
+      const v = clipVideo(), cr = v && contentRect(v);
+      if (!cr) return;
+      const u = els(), on = !!clipCrop && state === 'idle';
+      u.hint.style.left = cr.x + cr.w / 2 + 'px'; u.hint.style.top = cr.y + 10 + 'px';
+      u.hint.innerHTML = clipCrop ? '영역 밖을 클릭하면 <b>전체 화면</b>으로 돌아가요' : '화면을 드래그하면 <b>캡처 영역</b>을 고를 수 있어요 · 지금은 전체 화면';
+      u.box.style.display = on ? 'block' : 'none';
+      u.shades.forEach(e => { e.style.display = on ? 'block' : 'none'; });
+      if (on) {
+        const L = cr.x + clipCrop.x * cr.w, T = cr.y + clipCrop.y * cr.h, W = clipCrop.w * cr.w, H = clipCrop.h * cr.h;
+        Object.assign(u.box.style, { left: L + 'px', top: T + 'px', width: W + 'px', height: H + 'px' });
+        [[cr.x, cr.y, cr.w, T - cr.y], [cr.x, T + H, cr.w, cr.y + cr.h - T - H], [cr.x, T, L - cr.x, H], [L + W, T, cr.x + cr.w - L - W, H]]
+          .forEach(([x, y, w, h], i) => Object.assign(u.shades[i].style, { left: x + 'px', top: y + 'px', width: Math.max(0, w) + 'px', height: Math.max(0, h) + 'px' }));
+        u.dims.textContent = `${Math.round(clipCrop.w * v.videoWidth)}×${Math.round(clipCrop.h * v.videoHeight)}` + (settings.videoFaceFollow ? ' · 얼굴 따라가기' : '');
+        u.dims.style.top = clipCrop.y * cr.h < 26 ? '2px' : '-24px';
+        u.box.classList.toggle('low', (clipCrop.y + clipCrop.h) * cr.h > cr.h - 56);
+        u.mem.querySelector('input').checked = !!settings.videoRememberArea; u.face.querySelector('input').checked = !!settings.videoFaceFollow;
+      }
+      const b = document.getElementById('soopcap-clip-save');
+      if (b) b.querySelector('b').textContent = clipCrop ? 'SoopCap 저장 · 영역' : 'SoopCap 저장';
+    };
+    // move (size label) / resize (bottom-right corner); Shift keeps it square
+    const handleDrag = kind => e => {
+      if (e.button !== 0 || !clipCrop) return;
+      const v = clipVideo(), cr = v && contentRect(v);
+      if (!cr) return;
+      e.preventDefault(); e.stopPropagation();
+      const p0 = where(e, cr), c0 = { ...clipCrop };
+      const mv = ev => {
+        ev.preventDefault(); ev.stopPropagation();
+        const p = where(ev, cr);
+        if (kind === 'move') clipCrop = { ...c0, x: Math.max(0, Math.min(1 - c0.w, c0.x + p.x - p0.x)), y: Math.max(0, Math.min(1 - c0.h, c0.y + p.y - p0.y)) };
+        else {
+          let w = Math.max(32 / v.videoWidth, Math.min(1 - c0.x, p.x - c0.x)), h = Math.max(32 / v.videoHeight, Math.min(1 - c0.y, p.y - c0.y));
+          if (ev.shiftKey) { const side = Math.min(Math.max(w * cr.w, h * cr.h), (1 - c0.x) * cr.w, (1 - c0.y) * cr.h); w = side / cr.w; h = side / cr.h; }
+          clipCrop = { ...c0, w, h };
+        }
+        drawArea();
+      };
+      const up = ev => {
+        window.removeEventListener('pointermove', mv, true); window.removeEventListener('pointerup', up, true);
+        ev.stopPropagation(); swallow = true; setTimeout(() => { swallow = false; }, 400);
+        drawArea(); rememberClip();
+      };
+      window.addEventListener('pointermove', mv, true); window.addEventListener('pointerup', up, true);
+    };
+    // 영역 기억하기: the area comes back next time a Clip window (or Ctrl+` window) opens; the whole frame forgets it
+    const rememberClip = () => {
+      if (!settings.videoRememberArea) return;
+      const a = clipCrop ? { x: +clipCrop.x.toFixed(4), y: +clipCrop.y.toFixed(4), w: +clipCrop.w.toFixed(4), h: +clipCrop.h.toFixed(4) } : null;
+      settings.videoSavedArea = a; SC.setSettings({ videoSavedArea: a });
+    };
+    const restoreClip = st => { const a = st.videoRememberArea && st.videoSavedArea; if (!clipCrop && a && a.w > 0 && a.h > 0) clipCrop = { ...a }; };
+    const flashHint = ms => { const u = els(); u.hint.style.opacity = 1; clearTimeout(hintT); hintT = setTimeout(() => { u.hint.style.opacity = 0; }, ms); };
+    const where = (e, cr) => ({ x: Math.max(0, Math.min(1, (e.clientX - cr.x) / cr.w)), y: Math.max(0, Math.min(1, (e.clientY - cr.y) / cr.h)) });
+    const insideRect = (e, cr) => e.clientX >= cr.x && e.clientX <= cr.x + cr.w && e.clientY >= cr.y && e.clientY <= cr.y + cr.h;
+    window.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || state !== 'idle' || retired) return;
+      if (host && e.target === host) return; // SoopCap's own handles and checkbox
+      const v = clipVideo(), cr = v && contentRect(v);
+      if (!cr || !insideRect(e, cr)) return;
+      if (e.target.closest && e.target.closest('button, a, input, textarea, [role=button], [role=slider]')) return; // SOOP's own controls
+      const p = where(e, cr);
+      const inBox = !!clipCrop && p.x >= clipCrop.x && p.x <= clipCrop.x + clipCrop.w && p.y >= clipCrop.y && p.y <= clipCrop.y + clipCrop.h;
+      cd = { sx: e.clientX, sy: e.clientY, p0: p, inBox, c0: clipCrop && { ...clipCrop }, moved: false, v };
+    }, true);
+    window.addEventListener('pointermove', e => {
+      const v = clipVideo(), cr = v && contentRect(v);
+      if (!cr) return;
+      if (!cd) { if (state === 'idle' && insideRect(e, cr)) { drawArea(); flashHint(2500); } return; }
+      if (!cd.moved) { if (Math.hypot(e.clientX - cd.sx, e.clientY - cd.sy) < 6) return; cd.moved = true; }
+      e.preventDefault(); e.stopPropagation();
+      const p = where(e, cr);
+      if (cd.inBox) {
+        const c = cd.c0;
+        clipCrop = { ...c, x: Math.max(0, Math.min(1 - c.w, c.x + p.x - cd.p0.x)), y: Math.max(0, Math.min(1 - c.h, c.y + p.y - cd.p0.y)) };
+      } else {
+        let x1 = p.x, y1 = p.y;
+        if (e.shiftKey) { // square, in screen pixels
+          const side = Math.min(Math.max(Math.abs(x1 - cd.p0.x) * cr.w, Math.abs(y1 - cd.p0.y) * cr.h),
+            (x1 >= cd.p0.x ? 1 - cd.p0.x : cd.p0.x) * cr.w, (y1 >= cd.p0.y ? 1 - cd.p0.y : cd.p0.y) * cr.h);
+          x1 = cd.p0.x + Math.sign(x1 - cd.p0.x || 1) * side / cr.w;
+          y1 = cd.p0.y + Math.sign(y1 - cd.p0.y || 1) * side / cr.h;
+        }
+        clipCrop = { x: Math.min(cd.p0.x, x1), y: Math.min(cd.p0.y, y1), w: Math.abs(x1 - cd.p0.x), h: Math.abs(y1 - cd.p0.y) };
+      }
+      drawArea();
+    }, true);
+    window.addEventListener('pointerup', e => {
+      if (!cd) return;
+      const c = cd; cd = null;
+      if (c.moved) {
+        swallow = true; e.preventDefault(); e.stopPropagation();
+        if (clipCrop && (clipCrop.w * c.v.videoWidth < 32 || clipCrop.h * c.v.videoHeight < 32)) clipCrop = null; // too small to be meant
+        if (clipCrop && clipCrop.w > 0.985 && clipCrop.h > 0.985) clipCrop = null;
+      } else if (clipCrop && !c.inBox) { clipCrop = null; swallow = true; e.stopPropagation(); } // back to the whole frame
+      if (swallow) setTimeout(() => { swallow = false; }, 400);
+      drawArea(); flashHint(3000); rememberClip();
+    }, true);
+    window.addEventListener('click', e => { if (swallow) { swallow = false; e.preventDefault(); e.stopPropagation(); } }, true);
+    document.addEventListener('selectstart', e => { if (cd && cd.moved) e.preventDefault(); }, true);
+    window.addEventListener('resize', () => drawArea());
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && clipCrop && state === 'idle') { clipCrop = null; drawArea(); rememberClip(); } }, true);
+    clipCropNow = () => clipCrop;
     const mo = new MutationObserver(() => setup());
     const start = () => { setup(); mo.observe(document.body, { childList: true, subtree: true }); setTimeout(() => mo.disconnect(), 30000); };
     if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
-    document.addEventListener('soopcap:takeover', () => { const b = document.getElementById('soopcap-clip-save'); if (b) b.remove(); }, { once: true });
+    document.addEventListener('soopcap:takeover', () => { const b = document.getElementById('soopcap-clip-save'); if (b) b.remove(); if (ui) ui.layer.remove(); retired = true; }, { once: true });
   }
 })();

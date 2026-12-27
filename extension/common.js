@@ -2,7 +2,8 @@
 (function (root) {
   const DEFAULTS = {
     hotkey: { code: 'ScrollLock', key: 'ScrollLock', ctrl: false, alt: false, shift: false, meta: false },
-    format: 'webp',          // 'webp' | 'mp4'
+    format: 'webp',          // 'webp' | 'gif' | 'mp4' — normal captures
+    arcFormat: 'gif',        // same choices, used while Arcacon Mode is on (Arcacon takes GIF, not WebP)
     fps: 30,                 // frame-rate cap
     quality: 0.9,            // WebP quality 0..1
     maxRes: '1080',          // '1080' (fit in 1920x1080) | 'native'
@@ -11,6 +12,13 @@
     prerollSeconds: 5,       // max pre-roll kept
     arcacon: false,          // Arcacon Mode: 1:1 lock + fixed size
     arcaconSize: 200,
+    arcHotkey: null,         // toggles Arcacon Mode; none by default
+    faceFollow: false,       // test: the 움짤 box follows the face inside it
+    videoFaceFollow: false,  // test: the same for 영상 capture (a chosen area only)
+    rememberArea: false,     // 움짤: open the last area again on the hotkey
+    savedArea: null,         // { x, y, w, h } as fractions of the video frame
+    videoRememberArea: false, // 영상 (Ctrl+` window and Clip editor): the same
+    videoSavedArea: null,
     saveMode: 'downloads',   // 'downloads' | 'folder'
     subfolder: 'SoopCap',
     template: '{nick}_{YYYY}{MM}{DD}_{hh}{mm}{ss}',
@@ -102,5 +110,8 @@
     return segs.length ? segs.join('/') : 'soopcap';
   }
 
-  root.SC = { DEFAULTS, VIDEO_QUALITY, getSettings, setSettings, hotkeyLabel, renderTemplate, sanitize };
+  // output format in effect: Arcacon Mode keeps its own choice, so turning it off brings back the normal one
+  const outFormat = s => (s.arcacon ? s.arcFormat : s.format) || 'webp';
+
+  root.SC = { DEFAULTS, outFormat, VIDEO_QUALITY, getSettings, setSettings, hotkeyLabel, renderTemplate, sanitize };
 })(typeof self !== 'undefined' ? self : this);

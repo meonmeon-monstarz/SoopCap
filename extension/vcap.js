@@ -226,9 +226,13 @@
     const { from, to } = opts;
     const V = media.video, A = media.audio;
     const srcFps = V.fps || 30;
-    const target = outSize(V.track.width, V.track.height, opts.maxH);
+    // crop: a region of the source in pixels ({x, y, w, h}); always re-encodes
+    const crop = opts.crop ? clampCrop(opts.crop, V.track.width, V.track.height) : null;
+    const target = crop ? outSize(Math.max(16, crop.w), Math.max(16, crop.h), opts.maxH) : outSize(V.track.width, V.track.height, opts.maxH);
     const wantFps = opts.fps && opts.fps < srcFps - 1 ? opts.fps : 0;
-    const copy = !wantFps && target.h === (V.track.height & ~1) && target.w === (V.track.width & ~1);
+    const copy = !crop && !wantFps && target.h === (V.track.height & ~1) && target.w === (V.track.width & ~1);
+    // 원본 quality has no bitrate of its own: keep the source's bits per pixel for the cropped area
+    const bitrate = opts.bitrate || (crop ? cropBitrate(V, crop) : 0);
 
     // keyframe at or before `from`
     let k = 0;
@@ -240,7 +244,7 @@
       vOut = vIn.filter(s => s.pts < to).map(s => ({ data: s.data, key: s.key, pts: s.pts, dur: s.dur, cto: s.pts - s.dts }));
       opts.from = start;
     } else {
-      vOut = await reencode(V, vIn, { from, to, w: target.w, h: target.h, fps: wantFps || Math.min(srcFps, 60), bitrate: opts.bitrate, onProgress: opts.onProgress, signal: opts.signal });
+      vOut = await reencode(V, vIn, { from, to, w: target.w, h: target.h, crop, follow: crop && opts.follow, fps: wantFps || Math.min(srcFps, 60), bitrate, onProgress: opts.onProgress, signal: opts.signal });
     }
     if (!vOut.length) throw new Error('선택한 구간에 영상이 없어요');
     const vStart = Math.min(...vOut.slice(0, 8).map(s => s.pts));
@@ -294,6 +298,18 @@
     return { parts: blobs, width: target.w, height: target.h, duration: vEnd - vStart, reencoded: !copy, ranges: parts.map(p => [p.start, p.end]) };
   }
 
+  function clampCrop(c, W, H) {
+    const x = Math.max(0, Math.min(W - 16, Math.round(c.x))), y = Math.max(0, Math.min(H - 16, Math.round(c.y)));
+    return { x, y, w: Math.max(16, Math.min(W - x, Math.round(c.w))), h: Math.max(16, Math.min(H - y, Math.round(c.h))) };
+  }
+  function cropBitrate(V, crop) {
+    const span = V.samples.length ? V.samples[V.samples.length - 1].pts + V.samples[V.samples.length - 1].dur - V.samples[0].pts : 0;
+    const bytes = V.samples.reduce((n, s) => n + s.data.byteLength, 0);
+    const srcBps = span > 0 ? bytes * 8 / span : 8e6;
+    const area = (crop.w * crop.h) / (V.track.width * V.track.height);
+    return Math.round(Math.max(1.5e6, Math.min(16e6, srcBps * area * 1.25))); // a bit extra: re-encoding loses some quality
+  }
+
   async function pickEncoder(w, h, fps, bitrate) {
     for (const codec of AVC_CODECS) {
       for (const hw of ['prefer-hardware', 'no-preference']) {
@@ -304,7 +320,7 @@
     throw new Error('이 브라우저에서 H.264 인코딩을 지원하지 않아요');
   }
 
-  async function reencode(V, vIn, { from, to, w, h, fps, bitrate, onProgress, signal }) {
+  async function reencode(V, vIn, { from, to, w, h, crop, follow, fps, bitrate, onProgress, signal }) {
     const out = [];
     out.codec = null; out.description = null;
     const cfg = await pickEncoder(w, h, fps, bitrate || 4_000_000);
@@ -334,7 +350,11 @@
         // keep one frame per output slot (e.g. every other frame of a 60fps source)
         if (t < from - 1e-3 || t >= to || t < nextT - tol) { frame.close(); return; }
         nextT = t > nextT + step ? t + step : nextT + step;
-        ctx.drawImage(frame, 0, 0, w, h);
+        if (crop) { // the decoded frame can differ in size from the track header: scale the crop to it
+          const kx = frame.displayWidth / V.track.width, ky = frame.displayHeight / V.track.height;
+          const c = follow ? follow(frame, t, kx, ky) : crop; // 얼굴 따라가기: a moving box of the same size
+          ctx.drawImage(frame, c.x * kx, c.y * ky, c.w * kx, c.h * ky, 0, 0, w, h);
+        } else ctx.drawImage(frame, 0, 0, w, h);
         frame.close();
         const vf = new VideoFrame(canvas, { timestamp: Math.round((from + n * step) * 1e6), duration: Math.round(step * 1e6) });
         enc.encode(vf, { keyFrame: n % gop === 0 });

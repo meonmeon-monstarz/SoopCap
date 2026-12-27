@@ -1,32 +1,67 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><link rel="stylesheet" href="ui.css">
 <style>
-  body { width: 300px; background: var(--bg2); }
-  header { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--surface2); }
+  body { width: 580px; background: var(--bg2); }
+  header { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--surface2); }
   header img { width: 22px; height: 22px; }
   header h1 { font-size: 15px; font-weight: 700; flex: 1; }
-  main { padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .lbl { font-weight: 600; color: var(--text-strong); font-size: 13px; }
-  .desc { font-size: 12px; color: var(--text2); }
-  #go { width: 100%; padding: 11px; font-size: 14px; }
-  footer { display: flex; justify-content: space-between; padding: 0 16px 14px; font-size: 12px; }
-  footer a { cursor: pointer; text-decoration: none; }
+  main { padding: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: stretch; }
+  #warn { grid-column: 1 / -1; }
   #warn { display: none; font-size: 12px; color: var(--text2); background: var(--surface); border: 1px solid var(--surface2); border-radius: 8px; padding: 8px 10px; }
+
+  /* one card per capture mode; every card has the same parts: head, start button, settings, links */
+  .card { background: var(--surface); border: 1px solid var(--surface2); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .card-head { display: flex; align-items: center; gap: 8px; }
+  .card-head h2 { font-size: 14px; font-weight: 700; flex: 1; }
+  .card-head .sub { display: block; font-size: 11px; font-weight: 500; color: var(--text2); margin-top: 1px; }
+  .card .go { width: 100%; padding: 9px; font-size: 13px; }
+  .card .go:disabled { opacity: .4; cursor: default; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 26px; }
+  .lbl { font-weight: 600; color: var(--text); font-size: 12.5px; }
+  .desc { font-size: 11px; color: var(--text3); }
+  .rgt { display: flex; align-items: center; gap: 8px; }
+  .kbd.none { background: transparent; color: var(--text3); font-weight: 500; padding: 0; }
+  .seg.sm button { padding: 4px 9px; font-size: 12px; }
+  .links { margin-top: auto; display: flex; justify-content: space-between; font-size: 12px; border-top: 1px solid var(--surface2); padding-top: 8px; }
+  .links a { cursor: pointer; text-decoration: none; }
+  .links a.off { color: var(--text3); cursor: default; }
+
+  footer { display: flex; justify-content: space-between; padding: 0 16px 12px; font-size: 12px; }
+  footer a { cursor: pointer; text-decoration: none; }
 </style></head>
 <body>
-<header><img src="icons/48.png" alt=""><h1>SoopCap</h1><span class="kbd" id="hk"></span></header>
+<header><img src="icons/48.png" alt=""><h1>SoopCap</h1></header>
 <main>
-  <button class="btn-primary" id="go">영역 선택 시작</button>
   <div id="warn">SOOP 페이지에서만 동작해요.</div>
-  <div class="row"><div><div class="lbl">아카콘 모드</div><div class="desc" id="arcdesc">1:1 고정 · 200×200 WebP</div></div>
-    <label class="switch"><input type="checkbox" id="arc"><span></span></label></div>
-  <div class="row"><div><div class="lbl">영상 캡처 (소리 포함)</div><div class="desc" id="vdesc">생방송 · VOD · Clip 창에서</div></div><span class="kbd" id="vhk"></span></div>
-  <div class="row"><div><div class="lbl">클립보드에 자동 복사</div><div class="desc">캡처 후 바로 붙여넣기 (Ctrl+V)</div></div>
-    <label class="switch"><input type="checkbox" id="clip"><span></span></label></div>
-  <div class="row" id="fmtrow"><div class="lbl">출력 형식</div>
-    <div class="seg"><button data-v="webp">WebP</button><button data-v="mp4">MP4</button></div></div>
+
+  <section class="card" id="card-gif">
+    <div class="card-head"><h2>움짤 캡처<span class="sub">화면 일부를 움직이는 이미지로</span></h2><span class="kbd" id="hk"></span></div>
+    <button class="btn-primary go" id="go">영역 선택 시작</button>
+    <div class="row"><div><div class="lbl">아카콘 모드</div><div class="desc" id="arcdesc">1:1 고정 · 200×200</div></div>
+      <div class="rgt"><span class="kbd" id="ahk"></span><label class="switch"><input type="checkbox" id="arc"><span></span></label></div></div>
+    <div class="row" id="fmtrow"><div><div class="lbl">출력 형식</div><div class="desc" id="fmtdesc"></div></div>
+      <div class="seg sm" id="fmt"><button data-v="webp">WebP</button><button data-v="gif">GIF</button><button data-v="mp4">MP4</button></div></div>
+    <div class="row"><div><div class="lbl">클립보드에 자동 복사</div><div class="desc">저장 후 바로 Ctrl+V</div></div>
+      <label class="switch"><input type="checkbox" id="clip"><span></span></label></div>
+    <div class="row"><div><div class="lbl">얼굴 따라가기</div><div class="desc">테스트 · 고른 영역이 얼굴을 따라가요</div></div>
+      <label class="switch"><input type="checkbox" id="face"><span></span></label></div>
+    <div class="links"><a id="last">마지막 캡처 자르기</a><a data-opt="gif">움짤 설정</a></div>
+  </section>
+
+  <section class="card" id="card-video">
+    <div class="card-head"><h2>영상 캡처<span class="sub">소리 포함 MP4 · 생방송 · VOD</span></h2><span class="kbd" id="vhk"></span></div>
+    <button class="btn-primary go" id="vgo">직전 60초 가져오기</button>
+    <div class="row"><div><div class="lbl">Clip 창 열기</div><div class="desc">생방송 · VOD · 채팅 입력 중엔 무시</div></div>
+      <span class="kbd" id="chk"></span></div>
+    <div class="row"><div class="lbl">화질</div>
+      <div class="seg sm" id="vq"><button data-v="source">원본</button><button data-v="1080p30">1080p30</button><button data-v="720p30">720p30</button></div></div>
+    <div class="row"><div><div class="lbl">50MB 자동 분할</div><div class="desc">아카라이브 영상 크기 제한</div></div>
+      <label class="switch"><input type="checkbox" id="vsplit"><span></span></label></div>
+    <div class="row"><div><div class="lbl">얼굴 따라가기</div><div class="desc">테스트 · 고른 영역이 얼굴을 따라가요</div></div>
+      <label class="switch"><input type="checkbox" id="vface"><span></span></label></div>
+    <div class="links"><a id="vlen">가져올 길이 60초</a><a data-opt="video">영상 설정</a></div>
+  </section>
 </main>
-<footer><a id="last">마지막 캡처 자르기</a><a id="pend">임시 보관함</a><a id="opt">설정</a></footer>
+<footer><a id="pend">임시 보관함</a><a id="opt">전체 설정</a></footer>
 <script src="common.js"></script><script src="popup.js"></script>
 </body></html>

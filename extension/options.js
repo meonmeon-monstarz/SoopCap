@@ -49,14 +49,17 @@
   function render() {
     if (recording !== 'hotkey') $('hkbtn').textContent = SC.hotkeyLabel(s.hotkey);
     if (recording !== 'videoHotkey') $('vhkbtn').textContent = SC.hotkeyLabel(s.videoHotkey);
+    if (recording !== 'arcHotkey') $('ahkbtn').textContent = s.arcHotkey ? SC.hotkeyLabel(s.arcHotkey) : '단축키 없음';
     if (recording !== 'clipHotkey') $('chkbtn').textContent = s.clipHotkey ? SC.hotkeyLabel(s.clipHotkey) : '사용 안 함';
     document.querySelectorAll('#vsec button').forEach(b => b.classList.toggle('on', +b.dataset.v === s.videoSeconds));
     document.querySelectorAll('#vq button').forEach(b => b.classList.toggle('on', b.dataset.v === s.videoQuality));
-    $('vsplit').checked = s.videoSplit; $('vtab').checked = s.clipAutoTab;
+    $('vsplit').checked = s.videoSplit; $('vtab').checked = s.clipAutoTab; $('vface').checked = s.videoFaceFollow; $('face').checked = s.faceFollow;
     document.querySelectorAll('input[name=vsm]').forEach(r => r.checked = r.value === s.videoSaveMode);
     $('vr-dl').classList.toggle('on', s.videoSaveMode === 'downloads'); $('vr-fd').classList.toggle('on', s.videoSaveMode === 'folder');
     if (document.activeElement !== $('vsub')) $('vsub').value = s.videoSubfolder;
-    document.querySelectorAll('#fmt button').forEach(b => b.classList.toggle('on', b.dataset.v === s.format));
+    document.querySelectorAll('#fmt button').forEach(b => b.classList.toggle('on', b.dataset.v === SC.outFormat(s)));
+    $('fmtarc').style.display = s.arcacon ? '' : 'none';
+    $('fmtnote').textContent = s.arcacon ? `아카콘 모드에서 쓸 형식이에요. 아카콘 모드를 끄면 ${s.format.toUpperCase()}로 돌아가요.` : '';
     document.querySelectorAll('#maxres button').forEach(b => b.classList.toggle('on', b.dataset.v === s.maxRes));
     document.querySelectorAll('#arcsize button').forEach(b => b.classList.toggle('on', +b.dataset.v === s.arcaconSize));
     $('fps').value = String(s.fps);
@@ -73,14 +76,14 @@
   }
   function preview() {
     const name = SC.renderTemplate($('tpl').value, { streamer: 'soopstreamer', nick: '숲스트리머', title: '방송 제목', type: 'live', width: 1280, height: 720, dur: '4.2', mode: s.arcacon ? 'arcacon' : 'normal' });
-    $('pv').textContent = (s.saveMode === 'downloads' ? '다운로드/' + (s.subfolder ? SC.sanitize(s.subfolder) + '/' : '') : ($('fname').textContent.replace('📁 ', '') + '/')) + name + '.' + (s.arcacon ? 'webp' : s.format);
+    $('pv').textContent = (s.saveMode === 'downloads' ? '다운로드/' + (s.subfolder ? SC.sanitize(s.subfolder) + '/' : '') : ($('fname').textContent.replace('📁 ', '') + '/')) + name + '.' + SC.outFormat(s);
     const vname = SC.renderTemplate($('vtpl').value, { streamer: 'soopstreamer', nick: '숲스트리머', title: '방송 제목', type: 'live', width: 1920, height: 1080, dur: '58.0', mode: 'video' });
     $('vpv').textContent = (s.videoSaveMode === 'downloads' ? '다운로드/' + (s.videoSubfolder ? s.videoSubfolder + '/' : '') : ($('vfname').textContent.replace('📁 ', '') + '/')) + vname + '.mp4';
   }
 
   // hotkey recorders (image capture + video capture)
-  const BTN = { hotkey: 'hkbtn', videoHotkey: 'vhkbtn', clipHotkey: 'chkbtn' };
-  const NAMES = { hotkey: '움짤 캡처', videoHotkey: '영상 캡처', clipHotkey: 'Clip 창 열기' };
+  const BTN = { hotkey: 'hkbtn', arcHotkey: 'ahkbtn', videoHotkey: 'vhkbtn', clipHotkey: 'chkbtn' };
+  const NAMES = { hotkey: '움짤 캡처', arcHotkey: '아카콘 모드', videoHotkey: '영상 캡처', clipHotkey: 'Clip 창 열기' };
   const sameKey = (a, b) => a && b && a.code === b.code && !!a.ctrl === !!b.ctrl && !!a.alt === !!b.alt && !!a.shift === !!b.shift && !!a.meta === !!b.meta;
   Object.entries(BTN).forEach(([key, id]) => {
     $(id).onclick = () => { recording = key; $(id).classList.add('rec'); $(id).textContent = '키를 누르세요…'; };
@@ -100,8 +103,11 @@
   $('vhkreset').onclick = () => set({ videoHotkey: SC.DEFAULTS.videoHotkey });
   $('chkreset').onclick = () => set({ clipHotkey: SC.DEFAULTS.clipHotkey });
   $('chkoff').onclick = () => set({ clipHotkey: null });
+  $('ahkoff').onclick = () => set({ arcHotkey: null });
   seg('vsec', 'videoSeconds', Number); seg('vq', 'videoQuality');
   $('vsplit').onchange = e => set({ videoSplit: e.target.checked });
+  $('vface').onchange = e => set({ videoFaceFollow: e.target.checked });
+  $('face').onchange = e => set({ faceFollow: e.target.checked });
   $('vtab').onchange = e => set({ clipAutoTab: e.target.checked });
   document.querySelectorAll('input[name=vsm]').forEach(r => r.onchange = () => set({ videoSaveMode: r.value }));
   $('vsub').onchange = e => set({ videoSubfolder: e.target.value.split('/').map(x => SC.sanitize(x)).filter(Boolean).join('/') });
@@ -121,7 +127,8 @@
     videoFolderStatus();
   };
 
-  seg('fmt', 'format'); seg('maxres', 'maxRes'); seg('arcsize', 'arcaconSize', Number);
+  document.querySelectorAll('#fmt button').forEach(b => b.onclick = () => set({ [s.arcacon ? 'arcFormat' : 'format']: b.dataset.v }));
+  seg('maxres', 'maxRes'); seg('arcsize', 'arcaconSize', Number);
   $('fps').onchange = e => set({ fps: +e.target.value });
   $('q').oninput = e => { $('qv').textContent = e.target.value; };
   $('q').onchange = e => set({ quality: +e.target.value / 100 });

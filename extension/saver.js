@@ -22,7 +22,7 @@
       const fh = await dir.getFileHandle(name, { create: true });
       const w = await fh.createWritable();
       await w.write(blob); await w.close();
-      return { ok: true, name, where: [h.name, ...segs.slice(0, -1)].join('/') };
+      return { ok: true, name, where: [h.name, ...segs.slice(0, -1)].join('/'), path: [...segs.slice(0, -1), name] };
     } catch (err) {
       return { ok: false, reason: 'error', error: String(err && err.message || err) };
     }
@@ -41,7 +41,7 @@
         if (d.state.current === 'complete' || d.state.current === 'interrupted') {
           chrome.downloads.onChanged.removeListener(on);
           chrome.downloads.search({ id }).then(([it]) => res(d.state.current === 'complete'
-            ? { ok: true, name: (it && it.filename || rel).split(/[\\/]/).pop() }
+            ? { ok: true, name: (it && it.filename || rel).split(/[\\/]/).pop(), dl: id }
             : { ok: false, reason: 'error', error: '다운로드 실패: ' + (it && it.error || 'interrupted') }));
         }
       };

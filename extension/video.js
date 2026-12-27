@@ -98,14 +98,19 @@
     const q = SC.VIDEO_QUALITY[quality], d = sel[1] - sel[0];
     const audio = media.audio ? 330000 : 0;
     let bytes;
-    if (q.bitrate) bytes = (q.bitrate + audio) * d / 8;
+    if (crop) { // re-encoded: the chosen bitrate, or the source's bits per pixel for the area (as vcap does)
+      const V = media.video, span = media.duration || 1, src = V.samples.reduce((n, s) => n + s.data.byteLength, 0) * 8 / span;
+      const br = q.bitrate || Math.max(1.5e6, Math.min(16e6, src * crop.w * crop.h * 1.25));
+      bytes = (br + audio) * d / 8;
+    } else if (q.bitrate) bytes = (q.bitrate + audio) * d / 8;
     else bytes = media.video.samples.filter(s => s.pts >= sel[0] && s.pts < sel[1]).reduce((n, s) => n + s.data.byteLength, 0) + audio * d / 8;
     const parts = split ? Math.max(1, Math.ceil(bytes / (settings.videoSplitMB * 1e6 * 0.95))) : 1;
-    return `· 약 ${mb(bytes)}${parts > 1 ? ` · ${parts}개 파일로 분할` : ''}`;
+    return `· 약 ${mb(bytes)}${parts > 1 ? ` · ${parts}개 파일로 분할` : ''}${crop ? ` · 영역 ${cropPx().w}×${cropPx().h}` : ''}`;
   }
   function tick() {
     if (!media) return;
     $('ph').style.left = (v.currentTime / media.duration * 100) + '%';
+    if (crop && $('facechk').checked !== followAt(v.currentTime)) $('facechk').checked = followAt(v.currentTime); // the checkbox shows the state at the playhead
     if (!v.paused && !scrubbing && v.currentTime >= sel[1]) v.currentTime = sel[0];
     $('play').textContent = v.paused ? '▶' : '❚❚';
     requestAnimationFrame(tick);
@@ -144,7 +149,7 @@
     $('split').onchange = e => { split = e.target.checked; layout(); };
     $('save').onclick = () => save();
     window.addEventListener('keydown', e => {
-      if (e.key === 'Escape') return window.close();
+      if (e.key === 'Escape') { if (crop && !saving) { crop = null; placeArea(); layout(); rememberNow(); return; } return window.close(); }
       if (saving) return;
       if (e.key === 'Enter') { e.preventDefault(); save(); }
       else if (e.code === 'Space') { e.preventDefault(); $('play').click(); }
@@ -152,6 +157,136 @@
       else if (e.code === 'KeyO') { sel[1] = Math.max(v.currentTime, sel[0] + 0.5); layout(); }
       else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { e.preventDefault(); v.currentTime = Math.max(0, Math.min(media.duration, v.currentTime + (e.code === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 5 : 1))); }
     });
+  }
+
+
+  // ---------------------------------------------------------------- capture area (whole frame unless the user drags one)
+  let crop = null; // {x, y, w, h} as fractions of the video frame; null = whole frame
+  const area = $('area'), box = $('box');
+  const srcW = () => media.video.track.width, srcH = () => media.video.track.height;
+  const cropPx = () => crop && { x: Math.round(crop.x * srcW()), y: Math.round(crop.y * srcH()), w: Math.round(crop.w * srcW()) & ~1, h: Math.round(crop.h * srcH()) & ~1 };
+  function placeArea() {
+    if (!media || !v.videoWidth) return;
+    const st = $('stage').getBoundingClientRect(), r = v.getBoundingClientRect();
+    Object.assign(area.style, { left: r.left - st.left + 'px', top: r.top - st.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    area.classList.add('on');
+    box.classList.toggle('on', !!crop); area.classList.toggle('crop', !!crop); drawFollow();
+    if (crop) {
+      Object.assign(box.style, { left: crop.x * r.width + 'px', top: crop.y * r.height + 'px', width: crop.w * r.width + 'px', height: crop.h * r.height + 'px' });
+      const L = crop.x * r.width, T = crop.y * r.height, R = (crop.x + crop.w) * r.width, B = (crop.y + crop.h) * r.height;
+      const sh = area.querySelectorAll('.shade'); // darken everything outside the box
+      [[0, 0, r.width, T], [0, B, r.width, r.height - B], [0, T, L, B - T], [R, T, r.width - R, B - T]].forEach(([x, y, w, h], i) => Object.assign(sh[i].style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' }));
+      const px = cropPx(); $('dim').textContent = `${px.w}×${px.h}` + (followAny(sel ? sel[0] : 0, sel ? sel[1] : Infinity) ? ' · 얼굴 따라가기' : '');
+      $('dim').style.top = crop.y * r.height < 26 ? '2px' : '-24px'; // keep the label inside the stage
+      box.classList.toggle('low', (crop.y + crop.h) * r.height > r.height - 56); // checkbox inside the box near the bottom edge
+      $('memchk').checked = !!settings.videoRememberArea; $('facechk').checked = followAt(v.currentTime);
+    }
+    $('areahint').innerHTML = crop ? '영역 밖을 클릭하면 <b>전체 화면</b>으로 돌아가요' : '화면을 드래그하면 <b>캡처 영역</b>을 고를 수 있어요 · 지금은 전체 화면';
+  }
+  let hintTimer = 0;
+  const flashHint = (ms = 2500) => { $('areahint').style.opacity = 1; clearTimeout(hintTimer); hintTimer = setTimeout(() => { $('areahint').style.opacity = 0; }, ms); };
+  function bindArea() {
+    const frac = e => { const r = area.getBoundingClientRect(); return { r, x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) }; };
+    let ad = null;
+    area.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || saving) return;
+      if (e.target.closest('#opts')) return; // the checkboxes
+      const p = frac(e);
+      const inBox = crop && p.x >= crop.x && p.x <= crop.x + crop.w && p.y >= crop.y && p.y <= crop.y + crop.h;
+      ad = e.target === $('rs') ? { k: 'size', p0: p, c0: { ...crop } }
+        : inBox || e.target === $('dim') ? { k: 'move', p0: p, c0: { ...crop } } : { k: 'new', p0: p, moved: false };
+      area.setPointerCapture(e.pointerId); e.preventDefault();
+    });
+    area.addEventListener('pointermove', e => {
+      flashHint();
+      if (!ad) return;
+      const p = frac(e), r = p.r;
+      if (ad.k === 'size') { // bottom-right corner: resize, top-left stays put (Shift: square)
+        const c = ad.c0;
+        let w = Math.max(32 / srcW(), Math.min(1 - c.x, p.x - c.x)), h = Math.max(32 / srcH(), Math.min(1 - c.y, p.y - c.y));
+        if (e.shiftKey) { const side = Math.min(Math.max(w * r.width, h * r.height), (1 - c.x) * r.width, (1 - c.y) * r.height); w = side / r.width; h = side / r.height; }
+        crop = { ...c, w, h };
+      } else if (ad.k === 'move') {
+        const c = ad.c0;
+        crop = { ...c, x: Math.max(0, Math.min(1 - c.w, c.x + p.x - ad.p0.x)), y: Math.max(0, Math.min(1 - c.h, c.y + p.y - ad.p0.y)) };
+      } else {
+        if (!ad.moved && Math.hypot((p.x - ad.p0.x) * r.width, (p.y - ad.p0.y) * r.height) < 5) return; // still a click
+        ad.moved = true;
+        let x1 = p.x, y1 = p.y;
+        if (e.shiftKey) { // square, in screen pixels
+          const side = Math.min(Math.max(Math.abs(x1 - ad.p0.x) * r.width, Math.abs(y1 - ad.p0.y) * r.height),
+            (x1 >= ad.p0.x ? 1 - ad.p0.x : ad.p0.x) * r.width, (y1 >= ad.p0.y ? 1 - ad.p0.y : ad.p0.y) * r.height);
+          x1 = ad.p0.x + Math.sign(x1 - ad.p0.x || 1) * side / r.width;
+          y1 = ad.p0.y + Math.sign(y1 - ad.p0.y || 1) * side / r.height;
+        }
+        crop = { x: Math.min(ad.p0.x, x1), y: Math.min(ad.p0.y, y1), w: Math.abs(x1 - ad.p0.x), h: Math.abs(y1 - ad.p0.y) };
+      }
+      placeArea(); layout();
+    });
+    const end = () => {
+      if (!ad) return;
+      if (ad.k === 'new' && !ad.moved) crop = null; // a click outside the box: back to the whole frame
+      if (crop && (crop.w * srcW() < 32 || crop.h * srcH() < 32)) crop = null; // too small to be meant
+      if (crop && crop.w > 0.985 && crop.h > 0.985) crop = null;
+      ad = null; placeArea(); layout(); flashHint(3000); rememberNow();
+    };
+    area.addEventListener('pointerup', end);
+    area.addEventListener('pointercancel', end);
+    window.addEventListener('resize', placeArea);
+    $('facechk').addEventListener('change', e => { settings.videoFaceFollow = e.target.checked; SC.setSettings({ videoFaceFollow: e.target.checked }); setFollowFrom(v.currentTime, e.target.checked); placeArea(); });
+    $('memchk').addEventListener('change', e => { settings.videoRememberArea = e.target.checked; SC.setSettings({ videoRememberArea: e.target.checked }); rememberNow(); });
+  }
+  // 영역 기억하기: keep the area for the next Ctrl+` window and Clip editor (back to the whole frame forgets it)
+  function rememberNow() {
+    if (!settings.videoRememberArea) return;
+    const a = crop ? { x: +crop.x.toFixed(4), y: +crop.y.toFixed(4), w: +crop.w.toFixed(4), h: +crop.h.toFixed(4) } : null;
+    settings.videoSavedArea = a; SC.setSettings({ videoSavedArea: a });
+  }
+  const savedArea = () => { const a = settings.videoRememberArea && settings.videoSavedArea; return a && a.w > 0 && a.h > 0 && a.x >= 0 && a.y >= 0 && a.x + a.w <= 1.001 && a.y + a.h <= 1.001 ? { ...a } : null; };
+
+  // 얼굴 따라가기 (test): the chosen box follows the face inside it, looking for it 10 times a second
+  // In this window 얼굴 따라가기 is set along the clip: ticking or unticking applies from the playback position onward.
+  // marks: [{ t, on }] in clip time, sorted; the green strip on the timeline shows where it's on.
+  let fmarks = [{ t: 0, on: !!settings.videoFaceFollow }];
+  const followAt = t => { let on = false; for (const m of fmarks) { if (m.t <= t + 1e-6) on = m.on; else break; } return on; };
+  const followAny = (a, b) => fmarks.some((m, i) => m.on && m.t < b && (i + 1 >= fmarks.length || fmarks[i + 1].t > a));
+  function setFollowFrom(t, on) {
+    fmarks = fmarks.filter(m => m.t < t - 1e-6);
+    if (!fmarks.length) fmarks.push({ t: 0, on: false });
+    fmarks.push({ t: Math.max(0, t), on });
+    drawFollow();
+  }
+  function drawFollow() {
+    const box = $('fsegs'); if (!box || !media) return;
+    box.innerHTML = '';
+    const D = media.duration;
+    fmarks.forEach((m, i) => {
+      if (!m.on) return;
+      const end = i + 1 < fmarks.length ? fmarks[i + 1].t : D;
+      if (end <= m.t) return;
+      const d = document.createElement('div'); d.className = 'fseg';
+      d.style.left = (m.t / D * 100) + '%'; d.style.width = ((end - m.t) / D * 100) + '%';
+      box.appendChild(d);
+    });
+    box.style.display = crop ? '' : 'none';
+  }
+
+  async function makeFollow() {
+    busy('얼굴 인식 준비 중…', 0);
+    let det;
+    try { det = await SCFace.load(); } catch (err) { console.warn('[SoopCap] face detector', err); return null; } // save without following
+    const fol = new SCFollow(cropPx(), srcW(), srcH());
+    let lastDet = -Infinity, lastT = null;
+    let wasOn = null;
+    return (frame, t, kx, ky) => {
+      const dt = lastT === null ? 0 : t - lastT; lastT = t;
+      const on = job.mode === 'clip' ? true : followAt(t);
+      if (on && wasOn === false) { fol.face = null; fol.off = null; fol.tx = fol.cx; fol.ty = fol.cy; } // turned on again: lock onto the face from where the box is now
+      wasOn = on;
+      if (!on) return fol.step(0); // off: the box stays where it is
+      if (t - lastDet >= 0.1) { lastDet = t; try { fol.feed(SCFace.detectIn(det, frame, fol.region(), kx, ky), t); } catch (_) {} }
+      return fol.step(dt);
+    };
   }
 
   // ---------------------------------------------------------------- save
@@ -168,11 +303,13 @@
         if (h && (await h.queryPermission({ mode: 'readwrite' })) !== 'granted') await h.requestPermission({ mode: 'readwrite' }).catch(() => {});
       }
       const q = SC.VIDEO_QUALITY[quality] || SC.VIDEO_QUALITY['720p30'];
-      busy(q.bitrate ? '변환 중…' : '파일 만드는 중…', 0);
+      const follow = crop && (job.mode === 'clip' ? settings.videoFaceFollow : followAny(sel[0], sel[1])) ? await makeFollow() : null;
+      const label = follow ? '얼굴을 따라가며 변환 중…' : '변환 중…';
+      busy(q.bitrate || crop ? label : '파일 만드는 중…', 0);
       const out = await SCVid.build(media, {
-        from: sel[0], to: sel[1], maxH: q.maxH, fps: q.fps, bitrate: q.bitrate,
-        split, maxBytes: settings.videoSplitMB * 1e6, signal: ac.signal,
-        onProgress: (ph, f) => busy('변환 중…', f, `${Math.round(f * 100)}%`),
+        from: sel[0], to: sel[1], maxH: q.maxH, fps: q.fps, bitrate: q.bitrate, crop: cropPx(),
+        split, maxBytes: settings.videoSplitMB * 1e6, signal: ac.signal, follow,
+        onProgress: (ph, f) => busy(label, f, `${Math.round(f * 100)}%`),
       });
       busy('저장 중…', 1);
       const meta = await Promise.race([metaP, new Promise(r => setTimeout(() => r({}), 3000))]) || {};
@@ -211,10 +348,34 @@
     savedWhere = (results.find(r => r.where) || {}).where || '';
     $('bs').textContent = results.map(r => `${r.name || r.filename} · ${mb(r.size)}${r.ok ? '' : ' · ' + (r.error || '실패')}`).join('\n') + (savedWhere ? `\n${savedWhere}` : '') + (pending ? '\n폴더 권한을 허용한 뒤 임시 보관함에서 저장하세요' : '');
     chrome.runtime.sendMessage({ type: 'soopcap:badge' }).catch(() => {});
+    let t = 0;
+    // 삭제: remove what was just saved (all parts)
+    const dels = results.map(r => r.del).filter(Boolean);
+    const dl = dels.find(d => d.dl != null);
+    if (dl) { // 폴더 열기: Explorer with the (first) file selected
+      const open = Object.assign(document.createElement('button'), { className: 'btn-primary', textContent: '폴더 열기' });
+      open.style.marginTop = '8px';
+      open.onclick = () => { clearInterval(t); chrome.downloads.show(dl.dl); };
+      $('busy').appendChild(open);
+    }
+    if (dels.length) {
+      const del = Object.assign(document.createElement('button'), { className: 'btn-ghost', textContent: results.length > 1 ? `삭제 (${results.length}개 파일)` : '삭제' });
+      del.style.cssText = 'margin-top:8px;color:#ff8a90';
+      del.onclick = async () => {
+        clearInterval(t); del.disabled = true;
+        const rs = await Promise.all(dels.map(d => chrome.runtime.sendMessage({ type: 'soopcap:delete-saved', del: d }).catch(err => ({ ok: false, error: String(err && err.message || err) }))));
+        const ok = rs.every(r => r && r.ok);
+        $('bt').textContent = ok ? '삭제했어요' : '일부를 삭제하지 못했어요';
+        $('bs').textContent = ok ? '창을 닫아도 돼요' : rs.filter(r => !r || !r.ok).map(r => (r && r.error) || '실패').join('\n');
+        del.remove();
+        chrome.runtime.sendMessage({ type: 'soopcap:badge' }).catch(() => {});
+      };
+      $('busy').appendChild(del);
+    }
     if (okAll) {
       // fast path: the user wants to go upload; close by itself unless they're looking at it
       let left = job.mode === 'clip' ? 3 : 4;
-      const t = setInterval(() => { if (document.hasFocus() && job.mode !== 'clip' && $('busy').matches(':hover')) return; if (--left <= 0) { clearInterval(t); window.close(); } }, 1000);
+      t = setInterval(() => { if ($('busy').matches(':hover')) return; if (--left <= 0) { clearInterval(t); window.close(); } }, 1000);
     } else if (pending) {
       chrome.runtime.sendMessage({ type: 'soopcap:open-pending' }).catch(() => {});
     }
@@ -223,13 +384,15 @@
   // ---------------------------------------------------------------- go
   try {
     await load();
-    if (job.mode === 'clip') { await save(); return; }
+    if (job.mode === 'clip') { crop = job.crop && job.crop.w > 0 && job.crop.h > 0 ? job.crop : null; await save(); return; }
     preview = await SCVid.build(media, { from: 0, to: media.duration + 1, maxH: 0, fps: 0, split: false });
     v.src = URL.createObjectURL(preview.parts[0]);
     await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = () => rej(new Error('미리보기를 재생할 수 없어요')); });
     v.currentTime = sel[0];
     $('busy').style.display = 'none';
-    bindTimeline(); layout(); tick();
+    crop = savedArea();
+    bindTimeline(); bindArea(); layout(); tick();
+    requestAnimationFrame(() => { placeArea(); flashHint(6000); });
     v.play().catch(() => {});
     window.focus();
   } catch (err) {
