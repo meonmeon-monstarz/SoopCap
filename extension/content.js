@@ -90,7 +90,10 @@
   .low > .opts { top: auto; bottom: 6px; left: 6px; }
   .box .dims.mv { cursor: move; pointer-events: auto; }
   .box.rec .rs { pointer-events: auto; }
-  .ctrl .chk { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #e2e4e9; white-space: nowrap; cursor: pointer; margin-right: 4px; }
+  .ctrl { flex-direction: column; align-items: stretch; gap: 6px; border-radius: 14px; padding: 6px 6px 7px 12px; }
+  .ctrl .r1, .ctrl .r2 { display: flex; align-items: center; gap: 8px; }
+  .ctrl .r2 { gap: 14px; padding: 5px 0 0; border-top: 1px solid #2f3137; }
+  .ctrl .chk { display: flex; align-items: center; gap: 5px; font-size: 12px; color: #e2e4e9; white-space: nowrap; cursor: pointer; }
   .ctrl .chk input { margin: 0; accent-color: #0182ff; cursor: pointer; }
   .chint { position: absolute; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; background: rgba(0,0,0,.72); color: #fff; font-size: 12.5px; white-space: nowrap; transition: opacity .3s; opacity: 0; }
   .chint b { color: #44a3ff; font-weight: 600; }
@@ -249,9 +252,8 @@
     const box = el('div', 'box'); box.style.display = 'none';
     const dims = el('div', 'dims mv'); box.appendChild(dims); dims.title = '끌어서 옮기기';
     const rs = el('div', 'rs'); rs.title = '끌어서 크기 조절'; box.appendChild(rs);
-    const { opts, mem, memChk, face, faceChk } = areaOpts(settings.rememberArea, settings.faceFollow); box.appendChild(opts);
-    faceChk.addEventListener('change', () => { settings.faceFollow = faceChk.checked; SC.setSettings({ faceFollow: faceChk.checked }); });
-    box.style.pointerEvents = 'none'; [dims, rs, mem, face].forEach(e => { e.style.pointerEvents = 'auto'; });
+    // (영역 기억하기 / 얼굴 따라가기 checkboxes are in the recording bar, not here)
+    box.style.pointerEvents = 'none'; [dims, rs].forEach(e => { e.style.pointerEvents = 'auto'; });
     const hk = SC.hotkeyLabel(settings.hotkey);
     const hint = el('div', 'hint',
       (settings.preroll ? '<span class="dot"></span><span>미리 녹화 중</span><span class="sep"></span>' : '') +
@@ -282,7 +284,6 @@
       settings.savedArea = { x: k(a.x), y: k(a.y), w: k(a.w), h: k(a.h) };
       SC.setSettings({ savedArea: settings.savedArea });
     };
-    memChk.addEventListener('change', () => { settings.rememberArea = memChk.checked; SC.setSettings({ rememberArea: memChk.checked }); saveArea(rect); });
     const inRect = p => rect && p.x >= rect.x && p.x <= rect.x + rect.w && p.y >= rect.y && p.y <= rect.y + rect.h;
     const clampToVideo = r => { const b = cur.cr.vis; const x = Math.max(b.x, Math.min(b.x + b.w - r.w, r.x)), y = Math.max(b.y, Math.min(b.y + b.h - r.h, r.y)); return { ...r, x, y }; };
     const compute = (p) => {
@@ -307,7 +308,6 @@
       dims.textContent = arc ? `${vw}×${vh} → ${settings.arcaconSize}×${settings.arcaconSize}` : `${vw}×${vh}`;
       dims.style.top = rect.y < 30 ? '4px' : '-26px';
       dims.style.left = rect.y < 30 ? '4px' : '-2px';
-      box.classList.toggle('low', rect.y + rect.h > cur.cr.vis.y + cur.cr.vis.h - 56);
       dim.style.display = 'none';
     };
     const begin = r => {
@@ -328,7 +328,6 @@
     }
     const onDown = e => {
       if (e.button !== 0) return;
-      if (mem.contains(e.target) || face.contains(e.target)) return; // the checkboxes
       const pt = { x: e.clientX, y: e.clientY };
       if (rect && (e.target === rs || e.target === dims || (ready && inRect(pt)))) {
         e.preventDefault(); e.stopPropagation();
@@ -386,7 +385,7 @@
       if (e.key === 'Enter' && e.type === 'keydown' && ready && rect) { e.preventDefault(); e.stopPropagation(); begin(rect); return; }
       if (e.key === 'Shift' && start && lastPt) { shift = e.type === 'keydown'; rect = compute(lastPt); draw(); }
     };
-    const block = e => { if (mem.contains(e.target) || face.contains(e.target)) return; e.preventDefault(); e.stopPropagation(); };
+    const block = e => { e.preventDefault(); e.stopPropagation(); };
     layer.addEventListener('pointerdown', onDown);
     window.addEventListener('pointermove', onMove, true);
     window.addEventListener('pointerup', onUp, true);
@@ -591,13 +590,15 @@
     cancel.addEventListener('click', e => { e.stopPropagation(); stopRecording(null, true); });
     // 영역 기억하기 and 얼굴 따라가기 (checking it starts following from now on) live in the bar, so nothing covers them
     const { mem, memChk, face, faceChk } = areaOpts(settings.rememberArea, !!rec.fol, 'chk');
-    ctrl.append(el('span', 'dot'), time, sub, el('span', 'sep'), mem, face, stop, cancel);
+    const r1 = el('div', 'r1'), r2 = el('div', 'r2');
+    r1.append(el('span', 'dot'), time, sub, el('span', 'grow'), stop, cancel); r2.append(mem, face);
+    ctrl.append(r1, r2);
     layer.append(box, ctrl);
     shadow.appendChild(layer);
     // place the bar below the box, or above if no room; keep it on screen
-    const below = rect.y + rect.h + pad + 10, cw = ctrl.offsetWidth || 520;
+    const below = rect.y + rect.h + pad + 10, cw = ctrl.offsetWidth || 320, ch = ctrl.offsetHeight || 76;
     ctrl.style.left = Math.max(8, Math.min(innerWidth - cw - 8, rect.x)) + 'px';
-    ctrl.style.top = (below + 44 < innerHeight ? below : Math.max(8, rect.y - pad - 52)) + 'px';
+    ctrl.style.top = (below + ch < innerHeight ? below : Math.max(8, rect.y - pad - ch - 8)) + 'px';
     if (rec.fol) box.style.transition = 'left .2s linear, top .2s linear';
     faceChk.addEventListener('change', () => {
       settings.faceFollow = faceChk.checked; SC.setSettings({ faceFollow: faceChk.checked });
@@ -648,7 +649,7 @@
   // the checkboxes under a capture box: 영역 기억하기, 얼굴 따라가기 (test)
   function areaOpts(remember, follow, cls = 'mem') {
     const opts = el('div', 'opts');
-    const mem = el('label', cls, '<input type="checkbox">영역 기억하기'), face = el('label', cls, '<input type="checkbox">얼굴 따라가기 <span style="opacity:.6">테스트</span>');
+    const mem = el('label', cls, '<input type="checkbox">영역 기억하기'), face = el('label', cls, '<input type="checkbox">얼굴 따라가기 <span style="opacity:.6">Beta</span>');
     opts.append(mem, face);
     const memChk = mem.querySelector('input'), faceChk = face.querySelector('input');
     memChk.checked = !!remember; faceChk.checked = !!follow;
