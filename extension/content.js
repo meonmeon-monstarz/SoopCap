@@ -1099,6 +1099,7 @@
         const place = () => { const bar = document.querySelector('.u_clip_submit'); const r = bar && bar.getBoundingClientRect(); if (r && r.height) btn.style.bottom = Math.round(window.innerHeight - r.top + 10) + 'px'; };
         place(); window.addEventListener('resize', place); setTimeout(place, 1000);
         restoreClip(s);
+        watchTrack();
         setTimeout(() => { drawArea(); flashHint(6000); }, 1200);
       }
     };
@@ -1228,6 +1229,47 @@
     window.addEventListener('resize', () => drawArea());
     window.addEventListener('keydown', e => { if (e.key === 'Escape' && clipCrop && state === 'idle') { clipCrop = null; drawArea(); rememberClip(); } }, true);
     clipCropNow = () => clipCrop;
+
+    // Short ranges are for SoopCap 저장 only (clipmin.js lets the timeline go below SOOP's minimum):
+    // SOOP's own 클립생성 stays off while the range is shorter than SOOP's minimum.
+    const soopMin = () => { const c = document.querySelector('#topnav_make_catch_btn'); return c && c.classList.contains('on') ? 10 : 20; }; // SOOP's own minimums (유저클립 20s, 캐치 10s)
+    const rangeLen = () => { const t = document.querySelector('#clip-track'); return t && t.dataset.endtime != null ? +t.dataset.endtime - +t.dataset.starttime : Infinity; };
+    const isShort = () => rangeLen() < soopMin() - 0.01;
+    let weDisabled = false, origText = null;
+    const guardSubmit = () => {
+      const btn = document.querySelector('.u_clip_submit');
+      if (!btn) return;
+      const span = btn.querySelector('span') || btn;
+      if (isShort()) {
+        if (!weDisabled) { origText = span.textContent; weDisabled = true; }
+        btn.disabled = true; btn.setAttribute('aria-disabled', 'true'); btn.classList.add('disabled');
+        btn.style.opacity = '.55'; btn.style.cursor = 'not-allowed';
+        span.textContent = `SOOP 클립은 최소 ${soopMin()}초예요 · 짧은 구간은 SoopCap 저장으로 받을 수 있어요`;
+      } else if (weDisabled) {
+        weDisabled = false;
+        btn.disabled = false; btn.setAttribute('aria-disabled', 'false'); btn.classList.remove('disabled');
+        btn.style.opacity = ''; btn.style.cursor = '';
+        if (origText != null) span.textContent = origText;
+      }
+    };
+    const blockShort = e => {
+      if (!isShort()) return;
+      const t = e.target;
+      if (e.type === 'submit' || (t.closest && t.closest('.u_clip_submit'))) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        toast(`SOOP 클립은 최소 ${soopMin()}초예요`, '이 구간은 오른쪽 아래 SoopCap 저장으로 내 PC에 받을 수 있어요.', null, true, 5000);
+      }
+    };
+    document.addEventListener('click', blockShort, true);
+    document.addEventListener('submit', blockShort, true);
+    const watchTrack = () => {
+      const t = document.querySelector('#clip-track');
+      if (!t || t.__scWatched) return;
+      t.__scWatched = true;
+      new MutationObserver(guardSubmit).observe(t, { attributes: true, attributeFilter: ['data-starttime', 'data-endtime'] });
+      ['#topnav_make_catch_btn', '#topnav_make_clip_btn'].forEach(sel => { const b = document.querySelector(sel); if (b) new MutationObserver(() => setTimeout(guardSubmit, 0)).observe(b, { attributes: true, attributeFilter: ['class'] }); });
+      guardSubmit();
+    };
     const mo = new MutationObserver(() => setup());
     const start = () => { setup(); mo.observe(document.body, { childList: true, subtree: true }); setTimeout(() => mo.disconnect(), 30000); };
     if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);

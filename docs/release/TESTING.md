@@ -96,6 +96,7 @@ If anything in step 3 fails, fix it before step 7: once a version is submitted, 
 - [ ] Capture area in the Clip popup: a hint appears over the video. Dragging draws a box (outside darkened, size shown) and the button reads **SoopCap 저장 · 영역**; dragging doesn't pause the video. Clicking outside the box (or Esc) goes back to the whole frame without pausing. A plain click with no box still pauses/plays as SOOP does. The saved file has the box's size and sound.
 - [ ] Switching back to 캐치 by hand stays on 캐치.
 - [ ] The **SoopCap 저장** button sits above the blue 클립생성 bar and doesn't cover it. Also check with a small and a large window.
+- [ ] Short ranges: the blue range can be dragged below 20s (down to about 1s). While it's under 20s (캐치: 10s), 클립생성 is greyed out with a message, clicking it or pressing Enter in the title doesn't create a SOOP clip, and SoopCap 저장 still saves the short range. Widening it again restores 클립생성 and its text.
 - [ ] The button (or `Ctrl + ~`) saves exactly the blue range, with sound. Check the first and last second against the editor preview.
 - [ ] The 영상 window's result panel has 삭제, which removes all parts; hovering keeps the window open.
 - [ ] Closing the Clip popup right after clicking 저장 doesn't stop the save. Closing SoopCap's own small window mid-save asks for confirmation.
@@ -125,6 +126,7 @@ If anything in step 3 fails, fix it before step 7: once a version is submitted, 
 
 | You changed… | Retest |
 |---|---|
+| `clipmin.js` (runs inside SOOP's Clip editor) | 4 (Clip popup: short ranges, 클립생성) |
 | `content.js` (hotkeys, selection, Clip popup button) | 1, 2, 4 (Clip popup) |
 | `face.js`, `track.js`, `vendor/mediapipe/` | 2 and 4 (얼굴 따라가기) |
 | `encoders.js`, `vendor/mp4-muxer.js` | 2 (WebP + GIF + MP4), 3, 4 (all outputs) |
